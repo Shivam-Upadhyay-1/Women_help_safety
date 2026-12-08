@@ -1,0 +1,36 @@
+# Haven — personal safety for women
+
+Hackathon project. Haven watches for signs of danger (crowding, distress in your voice, screams, impacts,
+sirens), recommends the nearest open, well-lit safe space when you feel unsafe, and alerts your trusted
+circle with your live location when you press SOS.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `frontend/` | React + Vite demo UI (sample data, no backend needed) |
+| `audio_processor.py`, `voice_model.py`, `train_emotion.py`, `test_emotion.py`, `spectrogram_match.py` | Voice emotion and stress detection |
+| `video_processor.py`, `stress_analyzer.py` | Facial expression and stress over time |
+| `accident.py`, `int1.py`, `gemini.py` | Impact/crash sound detection and the emergency check-in + alert flow |
+| `siren_*.py`, `email_test.py` | Siren detection and email alerts |
+| `voice_service.py` | Voice companion (Whisper + emotion + Gemini) |
+| `app.py` | Camera stream with signal colour detection |
+
+## Run the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Press **SOS** (top right) to see the emergency mode.
+
+## Run the Python scripts
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env   # then fill in your own keys
+```
+
+Model files (`crash_model.pkl`, `emotion_model.pkl`, `scaler.pkl`) and audio samples are not in the repo.
