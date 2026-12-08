@@ -1,4 +1,4 @@
-# Haven — personal safety for women
+# Haven — personal safety for women.
 
 Hackathon project. Haven watches for signs of danger (crowding, distress in your voice, screams, impacts,
 sirens), recommends the nearest open, well-lit safe space when you feel unsafe, and alerts your trusted
