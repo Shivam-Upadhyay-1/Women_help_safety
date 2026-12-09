@@ -8,7 +8,10 @@ circle with your live location when you press SOS.
 
 | Path | What it is |
 |---|---|
-| `frontend/` | React + Vite demo UI (sample data, no backend needed) |
+| `frontend/` | React + Vite web app. The Safe Map, Trusted circle, Settings and Admin pages use the live map API; other pages still show sample data |
+| `backend/` | Map API (FastAPI), scoring, crowd routing, OSM loaders, tests and simulations. See [docs/MAP_FEATURE.md](docs/MAP_FEATURE.md) |
+| `config/map_settings.json` | Every weight and limit of the map feature |
+| `graphhopper/` | Route engine configuration (OpenStreetMap, Bengaluru) |
 | `audio_processor.py`, `voice_model.py`, `train_emotion.py`, `test_emotion.py`, `spectrogram_match.py` | Voice emotion and stress detection |
 | `video_processor.py`, `stress_analyzer.py` | Facial expression and stress over time |
 | `accident.py`, `int1.py`, `gemini.py` | Impact/crash sound detection and the emergency check-in + alert flow |
@@ -25,6 +28,8 @@ npm run dev
 ```
 
 Open http://localhost:5173. Press **SOS** (top right) to see the emergency mode.
+
+The Safe Map needs the map API, database and route engine running: see [docs/MAP_FEATURE.md](docs/MAP_FEATURE.md).
 
 ## Run the Python scripts
 

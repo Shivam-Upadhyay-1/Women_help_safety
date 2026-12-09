@@ -1,5 +1,54 @@
 import { useState } from 'react'
-import { Card, PageHead, Toggle } from '../components/ui.jsx'
+import { Card, Cta, PageHead, Toggle } from '../components/ui.jsx'
+import { del, patch, post, setUser, signOut, useAuth } from '../lib/api.js'
+
+function Account({ requireSignIn, toast }) {
+  const auth = useAuth()
+  const [name, setName] = useState(auth.user?.name || '')
+  if (!auth.user) {
+    return (
+      <Card title="Account and privacy" index="0">
+        <p className="small">Sign in to save places, rate streets, send reports and share your location with people you trust.</p>
+        <div className="btn-row mt"><Cta onClick={() => requireSignIn('')}>Sign in</Cta></div>
+      </Card>
+    )
+  }
+  const u = auth.user
+  async function consent(key, value) {
+    try { setUser(await post('/v1/me/consent', { [key]: value })); toast(value ? 'Consent recorded.' : 'Consent withdrawn. Related data was deleted.') }
+    catch (e) { toast(e.message) }
+  }
+  async function saveName() {
+    try { setUser(await patch('/v1/me', { name })); toast('Name saved.') } catch (e) { toast(e.message) }
+  }
+  async function deleteAll() {
+    if (!window.confirm('Delete your Haven account?\n\nYour contacts, saved places, trips and live location are deleted at once. ' +
+      'Reports and ratings you sent stay, without any link to you. This cannot be undone.')) return
+    try { await del('/v1/me'); await signOut(); toast('Your account was deleted.') } catch (e) { toast(e.message) }
+  }
+  return (
+    <Card title="Account and privacy" index="0">
+      <div className="set-row"><div><div className="set-title">Signed in as</div><div className="muted small">{u.email}</div></div></div>
+      <div className="set-row">
+        <div><div className="set-title">Name shown to your contacts</div></div>
+        <div className="set-control inline"><input className="inline-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          <button className="btn btn-ghost" onClick={saveName}>Save</button></div>
+      </div>
+      <div className="set-row">
+        <div><div className="set-title">Location sharing</div><div className="muted small">Lets you share your live location with people you choose. Turning it off stops any sharing and deletes your position.</div></div>
+        <Toggle checked={u.consent_location} onChange={(v) => consent('location', v)} label="Location sharing consent" />
+      </div>
+      <div className="set-row">
+        <div><div className="set-title">Help count crowds anonymously</div><div className="muted small">Adds you to an anonymous count of app users in your area of about 150 m. Never shown unless 10 or more people are there; nobody sees who.</div></div>
+        <Toggle checked={u.consent_presence} onChange={(v) => consent('presence', v)} label="Anonymous crowd counting consent" />
+      </div>
+      <div className="btn-row mt">
+        <button className="btn btn-ghost" onClick={() => signOut()}>Sign out</button>
+        <button className="btn btn-ghost danger" onClick={deleteAll}>Delete my account</button>
+      </div>
+    </Card>
+  )
+}
 
 function Row({ title, desc, children }) {
   return (
@@ -22,7 +71,7 @@ function Slider({ value, onChange, label }) {
   )
 }
 
-export default function Settings() {
+export default function Settings({ requireSignIn, toast }) {
   const [s, setS] = useState({
     scream: true, impact: true, siren: true, voice: true, face: false, crowd: true,
     screamAt: 70, impactAt: 75, stressAt: 60, interval: '60', grace: '5', shake: true,
@@ -34,6 +83,7 @@ export default function Settings() {
       <PageHead eyebrow="Settings / 008 // Detection and alerts" hl="Tune" title="how Haven acts" sub="Choose what Haven listens for and how quickly it responds." />
 
       <div className="settings">
+        <Account requireSignIn={requireSignIn} toast={toast} />
         <Card title="Detection" index="1">
           <Row title="Scream or call for help" desc="Listens for raised, panicked voices.">
             <Toggle checked={s.scream} onChange={set('scream')} label="Scream detection" />

@@ -26,3 +26,9 @@ frontend/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Map data and route graphs (downloaded / generated)
+data/
+
+# Copied from node_modules by vite.config.js
+frontend/public/maplibre-gl-worker.mjs

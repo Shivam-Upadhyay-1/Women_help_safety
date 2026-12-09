@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from './components/Icon.jsx'
-import { user } from './data.js'
+import { user as demoUser } from './data.js'
 import { Corners, Cta, PixelShield } from './components/ui.jsx'
+import SignIn from './components/SignIn.jsx'
+import { connectSocket, get, onLive, post, refreshMe, signOut, useAuth } from './lib/api.js'
+import Admin from './pages/Admin.jsx'
 import Overview from './pages/Overview.jsx'
 import SafeMap from './pages/SafeMap.jsx'
 import Monitor from './pages/Monitor.jsx'
@@ -20,6 +23,7 @@ const NAV = [
   { id: 'circle', label: 'Trusted circle', icon: 'users' },
   { id: 'activity', label: 'Activity', icon: 'list' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
+  { id: 'admin', label: 'Admin', icon: 'lock', admin: true },
 ]
 
 const STEP_COUNT = 5
@@ -52,6 +56,29 @@ function fmtElapsed(ms) {
 
 export default function App() {
   const [route, go] = useHashRoute()
+  // The map page stays mounted after its first visit (hidden when another page is open), so
+  // coming back to it is instant and a trip in progress keeps running.
+  const [mapOpened, setMapOpened] = useState(route === 'map')
+  useEffect(() => { if (route === 'map') setMapOpened(true) }, [route])
+  const auth = useAuth()
+  const [config, setConfig] = useState(null)
+  const [signIn, setSignIn] = useState(null)         // reason text, or null
+  const [toasts, setToasts] = useState([])
+  const toast = useCallback((text) => {
+    const id = Math.random()
+    setToasts((t) => [...t.slice(-2), { id, text }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000)
+  }, [])
+  const requireSignIn = useCallback((reason) => setSignIn(reason || 'Sign in to continue.'), [])
+  const [sosResult, setSosResult] = useState(null)
+
+  useEffect(() => { get('/v1/config').then(setConfig).catch(() => {}) }, [])
+  useEffect(() => { if (auth.token) { refreshMe(); connectSocket() } }, [auth.token])
+  useEffect(() => onLive((m) => {
+    if (m.type === 'sos') toast(`SOS from ${m.from}. Open the Trusted circle page for their location, or call 112.`)
+    if (m.type === 'share_started') toast(`${m.from} started sharing their location with you.`)
+    if (m.type === 'share_ended') toast('A person stopped sharing their location with you.')
+  }), [toast])
   // idle | countdown | active
   const [sos, setSos] = useState({ status: 'idle', step: 0, startedAt: null, reason: '' })
   const [count, setCount] = useState(5)
@@ -93,6 +120,17 @@ export default function App() {
   function activate() {
     setSos((s) => ({ ...s, status: 'active', step: 0, startedAt: Date.now() }))
     go('emergency')
+    sendSos()
+  }
+  // SOS: tell every contact by email and in the app, with the last known location.
+  function sendSos() {
+    setSosResult(null)
+    if (!auth.token) { setSosResult({ error: 'Not signed in: no contacts could be told. Call 112.' }); return }
+    const send = (lon, lat) => post('/v1/sos', { lon, lat }).then(setSosResult)
+      .catch((e) => setSosResult({ error: `${e.message} Call 112.` }))
+    if (!navigator.geolocation) return send(null, null)
+    navigator.geolocation.getCurrentPosition((p) => send(p.coords.longitude, p.coords.latitude), () => send(null, null),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 })
   }
   function cancel() {
     setSos({ status: 'idle', step: 0, startedAt: null, reason: '' })
@@ -117,13 +155,15 @@ export default function App() {
     return () => { clearTimeout(t1); clearTimeout(t2); apply() }
   }, [alertMode])
 
+  const nav = NAV.filter((n) => !n.admin || auth.user?.is_admin)
   const current = NAV.find((n) => n.id === route)
-  const ctx = { go, sos, requestSos, cancelSos: cancel, stepCount: STEP_COUNT }
+  const ctx = { go, sos, requestSos, cancelSos: cancel, stepCount: STEP_COUNT, config, requireSignIn, toast, sosResult }
 
   const Page = {
     overview: Overview, map: SafeMap, monitor: Monitor, emergency: Emergency,
-    companion: Companion, circle: Circle, activity: Activity, settings: Settings,
+    companion: Companion, circle: Circle, activity: Activity, settings: Settings, admin: Admin,
   }[route]
+  const user = { ...demoUser, area: config?.city || demoUser.area }
 
   const ticker = alertMode
     ? ['SOS active', 'Location shared live', '3 contacts notified', 'Call 112 if you can', 'Stay where people can see you', user.area]
@@ -137,7 +177,7 @@ export default function App() {
           <span>HAVEN</span>
         </a>
         <nav className="nav-links">
-          {NAV.map((n) => {
+          {nav.map((n) => {
             const on = route === n.id
             return (
               <a key={n.id} href={`#${n.id}`} className={`nav-item ${on ? 'active' : ''}`} aria-current={on ? 'page' : undefined}>
@@ -148,7 +188,14 @@ export default function App() {
           })}
         </nav>
         <div className="nav-right">
-          <span className="avatar" title={user.name}>AR</span>
+          {auth.user ? (
+            <button className="avatar" title={`Signed in as ${auth.user.email}. Click to sign out.`}
+              onClick={() => { if (window.confirm('Sign out of Haven?')) signOut() }}>
+              {(auth.user.name || auth.user.email).slice(0, 2).toUpperCase()}
+            </button>
+          ) : (
+            <button className="btn btn-ghost nav-signin" onClick={() => setSignIn('')}>Sign in</button>
+          )}
           <button className="sos-btn" onClick={() => requestSos()}>
             <span className="cta-ico"><Icon name="alert" size={15} strokeWidth={2} /></span>
             <span>{sos.status === 'active' ? 'ACTIVE' : 'SOS'}</span>
@@ -175,7 +222,8 @@ export default function App() {
       )}
 
       <main className="content" aria-label={current.label}>
-        <Page {...ctx} />
+        {route !== 'map' && <Page {...ctx} />}
+        {mapOpened && <div style={route === 'map' ? undefined : { display: 'none' }}><SafeMap {...ctx} /></div>}
       </main>
 
       {wipe && (
@@ -198,16 +246,24 @@ export default function App() {
             <div className="countdown">{String(count).padStart(2, '0')}</div>
             <h2 id="sos-title">Sending emergency alert</h2>
             <p>
-              Your live location and a short audio clip will be sent to Priya, Lakshmi and the
-              Ward 12 police helpdesk. Cancel if this was a mistake.
+              {auth.user
+                ? 'Your location will be sent to everyone in your trusted circle, by email and in the app. Cancel if this was a mistake.'
+                : 'You are not signed in, so no contacts can be told. You can still call 112.'}
             </p>
             <div className="modal-actions">
               <button className="btn btn-ghost" onClick={cancel}>CANCEL</button>
               <Cta tone="red" onClick={() => { clearInterval(timer.current); activate() }}>SEND NOW</Cta>
             </div>
+            <a className="btn btn-danger full mt" href="tel:112"><Icon name="phone" size={15} /> Call 112 now</a>
           </div>
         </div>
       )}
+
+      {signIn !== null && <SignIn reason={signIn} onClose={(ok) => { setSignIn(null); if (ok) toast('Signed in.') }} />}
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}
+      </div>
     </div>
   )
 }

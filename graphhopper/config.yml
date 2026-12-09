@@ -1,0 +1,43 @@
+# GraphHopper 11 config for Haven (task 3.6: OSM routing for the launch city).
+# Run from the repository root:  python backend/scripts/run_graphhopper.py
+graphhopper:
+  datareader.file: data/osm/bengaluru.osm.pbf
+  graph.location: data/gh-graph
+  import.osm.ignored_highways: ""
+
+  graph.encoded_values: car_access|block_private=false, car_average_speed, road_access, road_class, track_type, curvature, surface, foot_access, foot_priority, foot_average_speed, foot_road_access, hike_rating, mtb_rating, average_slope, country
+
+  profiles:
+    - name: car
+      custom_model_files: [car.json]
+    - name: foot
+      custom_model_files: [foot.json]
+    # Two-wheeler: motorcycle model without curvature.json (that file prefers curvy leisure roads)
+    - name: motorcycle
+      custom_model_files: [motorcycle.json]
+
+  profiles_ch:
+    - profile: car
+    - profile: foot
+    - profile: motorcycle
+
+  prepare.min_network_size: 200
+  graph.dataaccess.default_type: RAM_STORE
+  routing.non_ch.max_waypoint_distance: 100000
+
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      bind_host: localhost
+  admin_connectors:
+    - type: http
+      port: 8990
+      bind_host: localhost
+  request_log:
+    appenders: []
+logging:
+  level: WARN
+  appenders:
+    - type: console
+      threshold: WARN

@@ -1,0 +1,124 @@
+{
+  "_comment": "All weights and limits for the map feature. Values in the first block are copied from map_feature_workflow.txt. Keys under _added_from_working_doc are limits written in the prose of map_feature_working.txt that the workflow's settings block did not list. Change values here, never in code.",
+
+  "sample_every_m": 200,
+  "point_weights": {
+    "people": 20, "shops": 15, "lighting": 25,
+    "ratings": 20, "help": 10, "road": 10
+  },
+  "levels": { "green": 75, "yellow": 50, "orange": 25 },
+  "min_known_points": 50,
+  "route_score": { "average": 0.7, "worst": 0.3 },
+  "max_white_share": 0.4,
+  "max_detour": 1.5,
+  "min_raters": 10,
+  "rating_monthly_decay": 0.8,
+  "danger": { "remove_at": 3, "radius_m": 100, "hours": 24 },
+  "crowd": {
+    "report_minutes": 20,
+    "reports_to_block": 3,
+    "block_radius_m": 150,
+    "comfort": { "empty": 100, "normal": 80, "unknown": 50, "busy": 30, "blocked": 0 },
+    "risk": { "empty": 0.0, "normal": 0.2, "unknown": 0.5, "busy": 0.7, "inside_blocked": 1.0 },
+    "camera_people_per_m2": { "normal": 0.5, "busy": 2, "blocked": 4 }
+  },
+  "crowd_route": {
+    "crowd_weight": 3,
+    "safety_weight_day": 1,
+    "safety_weight_night": 2,
+    "alternative_search_m": 3000,
+    "relief_search_m": 1500,
+    "place_share": 0.5,
+    "path_share": 0.5,
+    "recheck_seconds": 30,
+    "switch_margin": 15
+  },
+  "relief_weights": { "low_crowd": 40, "space": 25, "exits": 15, "help": 10, "distance": 10 },
+  "split": {
+    "max_share_3_plus": 0.4,
+    "max_share_2": 0.6,
+    "max_fill": 0.8,
+    "people_per_m2": 1,
+    "people_per_app_user": 10
+  },
+  "daily_caps": { "drive": 1100, "walk": 2200, "two_wheeler": 220, "shop_hours": 220 },
+
+  "_added_from_working_doc": {
+    "_comment": "Section numbers refer to map_feature_working.txt."
+  },
+  "city": {
+    "name": "Bengaluru",
+    "bbox": [77.46, 12.83, 77.78, 13.14],
+    "center": [77.5946, 12.9716],
+    "timezone": "Asia/Kolkata",
+    "metric_srid": 32643
+  },
+  "people_points": { "normal": 20, "busy": 12, "unknown": 10, "empty": 4 },
+  "shops": {
+    "radius_m": 100,
+    "full_at": 5,
+    "unknown_points": 7.5,
+    "known_if_osm_shop_within_m": 300,
+    "default_open_hour": 10,
+    "default_close_hour": 21,
+    "max_live_checks_per_trip": 2,
+    "check_by_day": true,
+    "check_by_night": true
+  },
+  "lighting": {
+    "night_unknown_points": 12.5,
+    "lit_road_within_m": 25,
+    "lamp_within_m": 30,
+    "broken_light_reports": 2,
+    "broken_light_days": 7,
+    "broken_light_radius_m": 50
+  },
+  "ratings_points": { "unknown_points": 10, "danger_penalty": 5 },
+  "help": { "near_m": 300, "near_points": 10, "mid_m": 800, "mid_points": 5 },
+  "road_points": {
+    "main": 10, "residential": 6, "highway_on_foot": 4, "narrow_lane": 3, "path": 1,
+    "classes": {
+      "main": ["primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link"],
+      "residential": ["residential", "unclassified", "living_street", "road", "pedestrian"],
+      "highway_on_foot": ["motorway", "motorway_link", "trunk", "trunk_link"],
+      "narrow_lane": ["service", "alley"],
+      "path": ["footway", "path", "track", "steps", "cycleway", "bridleway", "corridor"]
+    }
+  },
+  "highway_when_driving_counts_as": "main",
+  "no_good_route": { "retry_below": 50, "max_extra_routes": 2, "nothing_below": 25, "safer_point_search_m": 1000 },
+  "confidence": { "rated_share_of_route": 0.5, "recent_hours": 24, "recent_radius_m": 100 },
+  "safe_place": {
+    "staffed": { "police_or_24h_hospital": 35, "confirmed_open": 30, "probably_open": 15, "unknown": 10 },
+    "people": { "normal": 25, "busy": 15, "unknown": 12, "empty": 5 },
+    "lighting": { "lit": 15, "unknown": 7, "unlit": 0 },
+    "ratings_max": 15, "ratings_unknown": 7, "danger_penalty": 5,
+    "distance": { "near_m": 300, "near_points": 10, "mid_m": 800, "mid_points": 5 },
+    "classes": { "good": 75, "acceptable": 50, "only_if_nothing_better": 25 },
+    "help_first_within_m": 1000,
+    "search_m": 1500,
+    "max_results": 12
+  },
+  "crowd_cells": { "h3_resolution": 10, "rating_h3_resolution": 11 },
+  "crowd_weak": { "min_app_users": 10, "times_usual": 3, "event_radius_m": 300, "presence_minutes": 5 },
+  "reports": {
+    "max_reporter_distance_m": 200,
+    "same_place_minutes": 10,
+    "new_account_hours": 24,
+    "new_account_weight": 0.5,
+    "light_report_radius_m": 50
+  },
+  "relief": {
+    "large_m2": 5000, "medium_m2": 1000,
+    "space_points": { "large": 25, "medium": 15, "small": 5 },
+    "exit_points": { "two_or_more": 15, "one": 5 },
+    "near_m": 300, "mid_m": 800,
+    "near_points": 10, "mid_points": 5,
+    "path_search_m": 3000
+  },
+  "offline_venue_radius_m": 1000,
+  "off_route_warn_m": 50,
+  "sharing": { "default_minutes": 60, "max_minutes": 1440, "stale_after_seconds": 120 },
+  "external_caps": { "geocode": 1000, "route_requests": 5000 },
+  "timeouts_ms": { "route_provider": 4000, "geocode": 2500 }
+}

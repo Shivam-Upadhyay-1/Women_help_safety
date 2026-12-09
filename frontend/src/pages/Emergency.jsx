@@ -24,7 +24,7 @@ const TRIGGERS = [
   { icon: 'mic', title: 'Your voice sounds distressed', detail: 'Stress stays above 60 for 30 s while you’re out alone.' },
 ]
 
-export default function Emergency({ sos, requestSos, cancelSos, go, stepCount }) {
+export default function Emergency({ sos, requestSos, cancelSos, go, stepCount, sosResult }) {
   if (sos.status !== 'active') {
     return (
       <div className="page">
@@ -94,6 +94,15 @@ export default function Emergency({ sos, requestSos, cancelSos, go, stepCount })
         </div>
       </div>
 
+      {sosResult && (
+        <div className={`notice ${sosResult.error ? 'notice-warn' : 'notice-info'}`}>
+          <Icon name={sosResult.error ? 'alert' : 'check'} size={18} />
+          <div className="notice-text">
+            <strong>{sosResult.error ? 'Contacts could not be told' : 'Your contacts were told'}</strong>
+            <p>{sosResult.error || `${sosResult.emailed} emailed your location, ${sosResult.in_app} alerted in the app.`}</p>
+          </div>
+        </div>
+      )}
       <div className="grid-main">
         <div className="stack">
           <Card title="Progress" index="1">
