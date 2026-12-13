@@ -4,6 +4,8 @@ Who may see a position is decided inside the database query itself
 (share_viewers), so calling the API directly gives nothing to anyone
 who is not approved.
 """
+import psycopg
+
 from ..geo import crowd_cell
 from ..settings import SETTINGS
 from .accounts import AuthError, normalise_email, send_email
@@ -26,13 +28,14 @@ def map_link(lon: float, lat: float) -> str:
 # ---------------- contacts (trusted circle, email only) ----------------
 
 def list_contacts(conn, user: dict) -> list[dict]:
-    rows = conn.execute("""SELECT c.id, c.name, c.email, c.relation, (u.id IS NOT NULL) AS has_account
+    rows = conn.execute("""SELECT c.id, c.name, c.email, c.relation, c.phone, (u.id IS NOT NULL) AS has_account
                            FROM contacts c LEFT JOIN users u ON u.email = c.email
                            WHERE c.owner_id = %s ORDER BY c.id""", (user["id"],)).fetchall()
     return rows
 
 
-def add_contact(conn, user: dict, name: str, email: str, relation: str | None) -> dict:
+def add_contact(conn, user: dict, name: str, email: str, relation: str | None, phone: str | None = None) -> dict:
+    from .alerts import normalise_phone   # alerts imports this module
     try:
         email = normalise_email(email)
     except AuthError as e:
@@ -41,9 +44,16 @@ def add_contact(conn, user: dict, name: str, email: str, relation: str | None) -
         raise ShareError("You cannot add yourself.")
     if not (name or "").strip():
         raise ShareError("Enter a name.")
-    return conn.execute("""INSERT INTO contacts (owner_id, name, email, relation) VALUES (%s, %s, %s, %s)
-                           ON CONFLICT (owner_id, email) DO UPDATE SET name = EXCLUDED.name, relation = EXCLUDED.relation
-                           RETURNING id, name, email, relation""", (user["id"], name.strip()[:80], email, relation)).fetchone()
+    phone = normalise_phone(phone) if (phone or "").strip() else None
+    try:
+        # Same email again updates that contact, including its phone (empty means no phone).
+        return conn.execute("""INSERT INTO contacts (owner_id, name, email, relation, phone) VALUES (%s, %s, %s, %s, %s)
+                               ON CONFLICT (owner_id, email) DO UPDATE
+                               SET name = EXCLUDED.name, relation = EXCLUDED.relation, phone = EXCLUDED.phone
+                               RETURNING id, name, email, relation, phone""",
+                            (user["id"], name.strip()[:80], email, relation, phone)).fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise ShareError("This phone number is already saved for someone in your circle.")
 
 
 def delete_contact(conn, user: dict, contact_id: int) -> None:

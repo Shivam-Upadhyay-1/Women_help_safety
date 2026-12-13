@@ -12,6 +12,7 @@ circle with your live location when you press SOS.
 | `backend/` | Map API (FastAPI), scoring, crowd routing, OSM loaders, tests and simulations. See [docs/MAP_FEATURE.md](docs/MAP_FEATURE.md) |
 | `config/map_settings.json` | Every weight and limit of the map feature |
 | `graphhopper/` | Route engine configuration (OpenStreetMap, Bengaluru) |
+| `gateway_phone/` | SOS SMS and calls through a spare Android phone (Termux). Setup and how it works: [gateway_phone/README.md](gateway_phone/README.md) |
 | `audio_processor.py`, `voice_model.py`, `train_emotion.py`, `test_emotion.py`, `spectrogram_match.py` | Voice emotion and stress detection |
 | `video_processor.py`, `stress_analyzer.py` | Facial expression and stress over time |
 | `accident.py`, `int1.py`, `gemini.py` | Impact/crash sound detection and the emergency check-in + alert flow |

@@ -120,5 +120,19 @@
   "off_route_warn_m": 50,
   "sharing": { "default_minutes": 60, "max_minutes": 1440, "stale_after_seconds": 120 },
   "external_caps": { "geocode": 1000, "route_requests": 5000 },
-  "timeouts_ms": { "route_provider": 4000, "geocode": 2500 }
+  "timeouts_ms": { "route_provider": 4000, "geocode": 2500 },
+  "sos_gateway": {
+    "call_gap_seconds": 45,
+    "sms_gap_seconds": 2,
+    "reply_timeout_seconds": 30,
+    "call_rounds": 1,
+    "job_expiry_seconds": 600,
+    "ping_seconds": 20,
+    "offline_after_seconds": 60,
+    "sms_max_chars": 160,
+    "name_max_chars": 20,
+    "keep_jobs_days": 30,
+    "discovery_udp_port": 47321,
+    "beacon_seconds": 3
+  }
 }

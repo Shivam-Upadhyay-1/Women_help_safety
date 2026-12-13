@@ -835,7 +835,7 @@ button.avatar { cursor: pointer; }
 .share-banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--accent); color: #fff; }
 .share-banner div { flex: 1; display: flex; flex-direction: column; }
 .share-banner span { font-size: 13px; opacity: .9; }
-.contact-form { display: grid; grid-template-columns: 1fr 1.3fr 1fr auto; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); }
+.contact-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); }
 .share-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
 .share-row + .share-row { border-top: 1px solid var(--line); }
 .circle-map { position: relative; height: 380px; }
@@ -847,3 +847,12 @@ button.avatar { cursor: pointer; }
   .map-tools { top: 14px; left: 14px; }
   .trip-bar { left: 10px; right: 10px; flex-direction: column; align-items: stretch; }
 }
+
+/* SOS alerts by SMS and call */
+.dot-warn { background: var(--amber); }
+.gw-line { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.gw-line.on { color: var(--green); }
+.told-row { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; }
+.told-chips { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-xs { margin-top: 4px; }
+.contact-form input { min-width: 0; width: 100%; }

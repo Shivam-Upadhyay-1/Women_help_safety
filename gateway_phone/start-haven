@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Termux:Boot script: starts the Haven gateway when the phone boots.
+# Copy to ~/.termux/boot/start-haven and run: chmod +x ~/.termux/boot/start-haven
+termux-wake-lock
+python $HOME/haven/gateway.py >> $HOME/haven/gateway.log 2>&1

@@ -18,7 +18,8 @@ function ago(iso) {
 export default function Circle({ config, requireSignIn, toast }) {
   const auth = useAuth()
   const [contacts, setContacts] = useState([])
-  const [form, setForm] = useState({ name: '', email: '', relation: '' })
+  const [form, setForm] = useState({ name: '', email: '', relation: '', phone: '' })
+  const [gw, setGw] = useState(null)
   const [error, setError] = useState(null)
   const [mine, setMine] = useState(null)
   const [pick, setPick] = useState([])
@@ -32,8 +33,14 @@ export default function Circle({ config, requireSignIn, toast }) {
     get('/v1/contacts').then((r) => setContacts(r.contacts)).catch(() => {})
     get('/v1/shares/mine').then((r) => setMine(r.share)).catch(() => {})
     get('/v1/shares/visible').then((r) => setVisible(r.shares)).catch(() => {})
+    get('/v1/gateway/status').then(setGw).catch(() => setGw(null))
   }, [auth.token])
   useEffect(load, [load])
+  useEffect(() => {   // the SMS/call phone can come and go (Wi-Fi changes), so keep its status fresh
+    if (!auth.token) return
+    const t = setInterval(() => get('/v1/gateway/status').then(setGw).catch(() => setGw(null)), 15000)
+    return () => clearInterval(t)
+  }, [auth.token])
   useEffect(() => onLive((m) => { if (['position', 'share_started', 'share_ended'].includes(m.type)) load() }), [load])
   useEffect(() => {
     if (!auth.token) return
@@ -66,7 +73,7 @@ export default function Circle({ config, requireSignIn, toast }) {
 
   async function addContact(e) {
     e.preventDefault(); setError(null)
-    try { await post('/v1/contacts', form); setForm({ name: '', email: '', relation: '' }); load() } catch (err) { setError(err.message) }
+    try { await post('/v1/contacts', form); setForm({ name: '', email: '', relation: '', phone: '' }); load() } catch (err) { setError(err.message) }
   }
   async function removeContact(id) { await del(`/v1/contacts/${id}`).catch(() => {}); load() }
 
@@ -106,7 +113,7 @@ export default function Circle({ config, requireSignIn, toast }) {
       <div className="grid-main">
         <Card title="People" index="1" pad={false}>
           <table className="table table-lg">
-            <thead><tr><th /><th>Name</th><th>Email</th><th>In the app</th><th /></tr></thead>
+            <thead><tr><th /><th>Name</th><th>Email</th><th>Phone</th><th>In the app</th><th /></tr></thead>
             <tbody>
               {contacts.map((c) => (
                 <tr key={c.id}>
@@ -115,20 +122,30 @@ export default function Circle({ config, requireSignIn, toast }) {
                   <td><div className="person"><span className="avatar sm">{c.name.slice(0, 2).toUpperCase()}</span>
                     <div><div>{c.name}</div><div className="muted small">{c.relation || '—'}</div></div></div></td>
                   <td className="muted">{c.email}</td>
+                  <td>{c.phone ? <div><div className="mono small">{c.phone}</div><Badge tone="info">SMS + call</Badge></div> : <Badge>Email only</Badge>}</td>
                   <td>{c.has_account ? <Badge tone="ok">Can follow live</Badge> : <Badge>Email only</Badge>}</td>
                   <td className="right"><button className="link-btn danger" onClick={() => removeContact(c.id)}>Remove</button></td>
                 </tr>
               ))}
-              {!contacts.length && <tr><td colSpan={5} className="muted">No one yet. Add someone below.</td></tr>}
+              {!contacts.length && <tr><td colSpan={6} className="muted">No one yet. Add someone below.</td></tr>}
             </tbody>
           </table>
           <form className="contact-form" onSubmit={addContact}>
             <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             <input placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
             <input placeholder="Relation (optional)" value={form.relation} onChange={(e) => setForm({ ...form, relation: e.target.value })} />
+            <input placeholder="Phone (optional)" type="tel" inputMode="tel" value={form.phone} aria-describedby="phone-hint"
+              onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <button className="btn btn-primary" type="submit"><Icon name="plus" size={14} /> Add</button>
           </form>
+          <p id="phone-hint" className="small muted pad">Phone: for automatic SMS and calls during SOS. 10-digit Indian mobile.</p>
           {error && <p className="form-error pad">{error}</p>}
+          <div className={`gw-line pad ${gw?.online ? 'on' : 'off'}`}>
+            <span className={`dot ${gw?.online ? 'dot-ok' : 'dot-warn'}`} />
+            {!gw || !gw.enabled ? 'Automatic SMS and calls: off (not set up on this server)'
+              : gw.online ? 'Automatic SMS and calls: on'
+              : 'Automatic SMS and calls: off (SMS/call phone offline)'}
+          </div>
         </Card>
 
         <div className="stack">

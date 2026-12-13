@@ -256,3 +256,37 @@ CREATE TABLE IF NOT EXISTS trip_alerts (
     sent_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (trip_id, cell, level)
 );
+
+-- ---------------------------------------------------------------
+-- SOS alerts by SMS and phone call through the gateway phone (gateway_phone/README.md)
+-- ---------------------------------------------------------------
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS phone text;
+CREATE UNIQUE INDEX IF NOT EXISTS contacts_owner_phone ON contacts (owner_id, phone) WHERE phone IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS sos_events (
+    id          bigserial PRIMARY KEY,
+    user_id     bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended')),
+    lon         double precision,
+    lat         double precision,
+    started_at  timestamptz NOT NULL DEFAULT now(),
+    ended_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS sos_events_user_active ON sos_events (user_id) WHERE status = 'active';
+
+CREATE TABLE IF NOT EXISTS sos_jobs (
+    id          bigserial PRIMARY KEY,
+    sos_id      bigint NOT NULL REFERENCES sos_events(id) ON DELETE CASCADE,
+    contact_id  bigint REFERENCES contacts(id) ON DELETE SET NULL,
+    kind        text NOT NULL CHECK (kind IN ('sms', 'call', 'safe_sms')),
+    seq         int NOT NULL,
+    to_phone    text NOT NULL,
+    body        text,
+    status      text NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued', 'sending', 'ok', 'error', 'expired', 'cancelled')),
+    error       text,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    sent_at     timestamptz,
+    done_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS sos_jobs_queue ON sos_jobs (status, created_at) WHERE status IN ('queued', 'sending');

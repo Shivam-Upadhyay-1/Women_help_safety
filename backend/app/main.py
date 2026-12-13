@@ -13,13 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import db, tiles
+from . import db, gateway, tiles
+from . import settings as S
 from .geo import bearing, haversine, is_night, offset_point
 from .providers.base import ProviderError
 from .providers.graphhopper import GraphHopperProvider
 from .realtime import hub
 from .scoring.point import LEVEL_WORDS, WHITE
-from .services import accounts, crowd, escape, misc, places, reports, routes, sharing
+from .services import accounts, alerts, crowd, escape, misc, places, reports, routes, sharing
 from .settings import SETTINGS
 from .usage import CapReached
 from .usage import today as usage_today
@@ -62,6 +63,7 @@ def _background_once(tick: int):
                 hub.push(v, {"type": "share_ended", "owner": owner})
         if tick % 10 == 0:
             misc.presence_usual_update(c)
+            gateway.delete_old_jobs(c)
         # Pre-load the walking network around Busy and Blocked areas so escape paths come back fast.
         for r in c.execute("SELECT cell FROM crowd_state WHERE level IN ('busy', 'blocked')").fetchall()[:20]:
             from .geo import cell_center
@@ -75,9 +77,12 @@ async def lifespan(app: FastAPI):
         db.init_pool()
     except Exception as e:
         log.error("database not available at start: %s", e.__class__.__name__)
-    task = asyncio.create_task(background_loop())
+    tasks = [asyncio.create_task(background_loop()), asyncio.create_task(gateway.dispatcher())]
+    if S.GATEWAY_BEACON:
+        tasks.append(asyncio.create_task(gateway.beacon()))
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
     db.close_pool()
     await tiles.close()
 
@@ -204,6 +209,7 @@ class ContactReq(BaseModel):
     name: str = Field(max_length=80)
     email: str
     relation: str | None = Field(default=None, max_length=40)
+    phone: str | None = Field(default=None, max_length=20)
 
 
 class MarkerReq(BaseModel):
@@ -584,7 +590,7 @@ def contacts_list(user: dict = Depends(require_user)):
 def contacts_add(req: ContactReq, user: dict = Depends(require_user)):
     with db.connection() as c:
         try:
-            return sharing.add_contact(c, user, req.name, req.email, req.relation)
+            return sharing.add_contact(c, user, req.name, req.email, req.relation, req.phone)
         except sharing.ShareError as e:
             bad(e)
 
@@ -726,11 +732,73 @@ def position(req: PositionReq, user: dict = Depends(require_user)):
 
 @app.post("/v1/sos")
 def sos(req: SosReq, user: dict = Depends(require_user)):
+    # Body is lon/lat only: phone numbers come from the user's saved contacts, never from the request.
     with db.connection() as c:
         out = sharing.sos(c, user, req.lon, req.lat)
+        q = alerts.queue_sos(c, user, req.lon, req.lat)
     for uid in out["in_app"]:
         hub.push(uid, {"type": "sos", "from": user["name"] or user["email"], "lon": req.lon, "lat": req.lat})
-    return {"emailed": out["emailed"], "in_app": len(out["in_app"]), "dial": out["dial"]}
+    hub.push(user["id"], {"type": "sos_update", "sos_id": q["sos_id"]})
+    return {"emailed": out["emailed"], "in_app": len(out["in_app"]), "dial": out["dial"],
+            "sos_id": q["sos_id"], "sms_queued": q["sms_queued"], "calls_queued": q["calls_queued"],
+            "no_phone": q["no_phone"], "gateway_online": gateway.link.online and alerts.gateway_enabled(),
+            "gateway_enabled": alerts.gateway_enabled(), "email_mode": S.EMAIL_MODE}
+
+
+@app.get("/v1/sos/active")
+def sos_active(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        ev = alerts.active_sos(c, user["id"])
+    return {"sos_id": ev["id"] if ev else None,
+            "started_at": ev["started_at"].isoformat() if ev else None}
+
+
+@app.get("/v1/sos/{sos_id}")
+def sos_status(sos_id: int, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        out = alerts.sos_status(c, user, sos_id, gateway.link.online)
+    if out is None:
+        raise HTTPException(404, "Not found")
+    out["next_call_in"] = gateway.next_call_in() if any(p["call"] == "queued" for p in out["contacts"]) else None
+    return out
+
+
+@app.post("/v1/sos/{sos_id}/end")
+def sos_end(sos_id: int, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        out = alerts.end_sos(c, user, sos_id)
+    if out is None:
+        raise HTTPException(404, "Not found")
+    hub.push(user["id"], {"type": "sos_update", "sos_id": sos_id})
+    return out
+
+
+# ---------------------------------------------------------------- gateway phone (SMS and calls)
+@app.get("/v1/gateway/status")
+def gateway_status(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        queued = c.execute("SELECT count(*) AS n FROM sos_jobs WHERE status = 'queued'").fetchone()["n"]
+    link = gateway.link
+    return {"enabled": alerts.gateway_enabled(), "online": alerts.gateway_enabled() and link.online,
+            "last_seen": link.last_seen_at.isoformat() if link.last_seen_at else None, "queued": queued}
+
+
+@app.get("/v1/gateway/hello")
+def gateway_hello(request: Request, nonce: str = Query(pattern="^[0-9a-f]{32,64}$")):
+    """Lets the phone check this address really is its Haven backend before it sends the token.
+    The proof is bound to the address and port the phone contacted (this socket's own address)."""
+    if not S.GATEWAY_TOKEN:
+        raise HTTPException(404)
+    host, port = (request.scope.get("server") or ("", 0))[:2]
+    return {"haven": "gateway", "host": host, "port": port, "sig": gateway.hello_signature(nonce, host, port)}
+
+
+@app.websocket("/v1/gateway/ws")
+async def gateway_ws(websocket: WebSocket, token: str = Query(default="")):
+    if not gateway.token_ok(token):
+        await websocket.close(code=4401)
+        return
+    await gateway.serve_phone(websocket)
 
 
 # ---------------------------------------------------------------- admin (1.5, 6.7, 7.4)

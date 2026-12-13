@@ -73,7 +73,8 @@ def test_sos_tells_contacts_and_offers_112(conn, client):
     client.post("/v1/contacts", json={"name": "Helper", "email": "helper@example.test"}, headers=auth(token))
     client.post("/v1/contacts", json={"name": "Mum", "email": "mum@example.test"}, headers=auth(token))
     r = client.post("/v1/sos", json={"lon": P[0], "lat": P[1]}, headers=auth(token)).json()
-    assert r == {"emailed": 2, "in_app": 1, "dial": "tel:112"}
+    # SMS/call fields were added by the SOS alerts feature; these three keep the original intent.
+    assert {k: r[k] for k in ("emailed", "in_app", "dial")} == {"emailed": 2, "in_app": 1, "dial": "tel:112"}
     assert conn.execute("SELECT count(*) AS n FROM email_log WHERE mode = 'log'").fetchone()["n"] == 2
 
 

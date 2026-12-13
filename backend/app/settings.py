@@ -26,3 +26,9 @@ GEOCODER_URL = os.getenv("GEOCODER_URL", "https://photon.komoot.io/api/")
 EMAIL_MODE = os.getenv("EMAIL_MODE", "log")  # "log" (default, nothing is sent) or "smtp"
 ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
+# Shared secret for the SMS/call gateway phone. Empty means automatic SMS and calls are off.
+GATEWAY_TOKEN = os.getenv("GATEWAY_TOKEN", "")
+# Port this API listens on, announced to the gateway phone by the LAN beacon.
+API_PORT = int(os.getenv("API_PORT", "8000"))
+# "0" turns the LAN beacon off (the tests do this).
+GATEWAY_BEACON = os.getenv("GATEWAY_BEACON", "1") != "0"

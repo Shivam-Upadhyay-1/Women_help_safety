@@ -80,7 +80,7 @@ export default function App() {
     if (m.type === 'share_ended') toast('A person stopped sharing their location with you.')
   }), [toast])
   // idle | countdown | active
-  const [sos, setSos] = useState({ status: 'idle', step: 0, startedAt: null, reason: '' })
+  const [sos, setSos] = useState({ status: 'idle', step: 0, startedAt: null, reason: '', sosId: null })
   const [count, setCount] = useState(5)
   const [, tick] = useState(0)
   const timer = useRef(null)
@@ -115,8 +115,19 @@ export default function App() {
 
   function requestSos(reason = 'Manual SOS') {
     if (sos.status === 'active') return go('emergency')
-    setSos({ status: 'countdown', step: 0, startedAt: null, reason })
+    setSos({ status: 'countdown', step: 0, startedAt: null, reason, sosId: null })
   }
+  // After a refresh during an alert, show the same alert again.
+  useEffect(() => {
+    if (!auth.token) return
+    get('/v1/sos/active').then((r) => {
+      if (!r.sos_id) return
+      setSos((s) => (s.status === 'idle'
+        ? { status: 'active', step: 0, startedAt: Date.parse(r.started_at) || Date.now(), reason: 'Alert still active', sosId: r.sos_id }
+        : s))
+      setSosResult((x) => x || { sos_id: r.sos_id, restored: true })
+    }).catch(() => {})
+  }, [auth.token])
   function activate() {
     setSos((s) => ({ ...s, status: 'active', step: 0, startedAt: Date.now() }))
     go('emergency')
@@ -126,14 +137,31 @@ export default function App() {
   function sendSos() {
     setSosResult(null)
     if (!auth.token) { setSosResult({ error: 'Not signed in: no contacts could be told. Call 112.' }); return }
-    const send = (lon, lat) => post('/v1/sos', { lon, lat }).then(setSosResult)
+    const send = (lon, lat) => post('/v1/sos', { lon, lat })
+      .then((r) => { setSosResult(r); setSos((s) => (s.status === 'active' ? { ...s, sosId: r.sos_id } : s)) })
       .catch((e) => setSosResult({ error: `${e.message} Call 112.` }))
     if (!navigator.geolocation) return send(null, null)
     navigator.geolocation.getCurrentPosition((p) => send(p.coords.longitude, p.coords.latitude), () => send(null, null),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 })
   }
-  function cancel() {
-    setSos({ status: 'idle', step: 0, startedAt: null, reason: '' })
+  // Countdown cancel stays on this device. Ending an active alert tells the server, which cancels
+  // waiting calls and sends "safe now"; if that fails the alert stays open so the user can retry.
+  const [ending, setEnding] = useState(false)
+  const [lastSosId, setLastSosId] = useState(null)
+  async function cancel() {
+    if (sos.status === 'active' && auth.token) {
+      setEnding(true)
+      try {
+        const id = sos.sosId || sosResult?.sos_id || (await get('/v1/sos/active')).sos_id
+        if (id) { await post(`/v1/sos/${id}/end`); setLastSosId(id) }
+      } catch {
+        toast('Could not tell your contacts you are safe. Try again.')
+        setEnding(false)
+        return
+      }
+      setEnding(false)
+    }
+    setSos({ status: 'idle', step: 0, startedAt: null, reason: '', sosId: null })
   }
 
   // Theme switch: any SOS state (countdown or active) turns the site red.
@@ -157,7 +185,7 @@ export default function App() {
 
   const nav = NAV.filter((n) => !n.admin || auth.user?.is_admin)
   const current = NAV.find((n) => n.id === route)
-  const ctx = { go, sos, requestSos, cancelSos: cancel, stepCount: STEP_COUNT, config, requireSignIn, toast, sosResult }
+  const ctx = { go, sos, requestSos, cancelSos: cancel, ending, lastSosId, stepCount: STEP_COUNT, config, requireSignIn, toast, sosResult }
 
   const Page = {
     overview: Overview, map: SafeMap, monitor: Monitor, emergency: Emergency,
@@ -166,7 +194,9 @@ export default function App() {
   const user = { ...demoUser, area: config?.city || demoUser.area }
 
   const ticker = alertMode
-    ? ['SOS active', 'Location shared live', '3 contacts notified', 'Call 112 if you can', 'Stay where people can see you', user.area]
+    ? ['SOS active', 'Location shared live',
+       sosResult?.error ? 'Contacts not told: call 112' : sosResult?.emailed != null ? `${sosResult.emailed} contacts told` : 'Telling your contacts',
+       'Call 112 if you can', 'Stay where people can see you', user.area]
     : ['Haven personal safety', user.area, 'Monitoring active', '2 contacts can see you', 'Next check-in 22:30', 'Audio processed on device']
 
   return (

@@ -32,3 +32,13 @@ data/
 
 # Copied from node_modules by vite.config.js
 frontend/public/maplibre-gl-worker.mjs
+
+# SOS gateway phone: the real token lives only on the phone
+gateway_phone/gateway.env
+
+# Specs and build workflows written for the coding agent stay local
+docs/SOS_ALERTS_WORKFLOW.md
+docs/SOS_ALERTS_WORKING.md
+docs/PROBLEM_STATEMENT.md
+# Vite writes these temporarily when it loads its config
+frontend/vite.config.js.timestamp-*.mjs

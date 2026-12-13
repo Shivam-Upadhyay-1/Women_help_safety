@@ -1,4 +1,6 @@
 """Test setup. Database tests use TEST_DATABASE_URL (haven_test) only, never the live database."""
+import os
+os.environ.setdefault("GATEWAY_BEACON", "0")   # no LAN broadcasts from tests
 from pathlib import Path
 
 import psycopg
@@ -8,7 +10,7 @@ from psycopg.rows import dict_row
 from app.settings import TEST_DATABASE_URL
 
 SQL = Path(__file__).resolve().parents[1] / "sql"
-APP_TABLES = ["api_usage", "crowd_reports", "crowd_state", "danger_reports", "light_reports", "ratings", "trips",
+APP_TABLES = ["sos_jobs", "sos_events", "api_usage", "crowd_reports", "crowd_state", "danger_reports", "light_reports", "ratings", "trips",
               "presence", "presence_usual", "escape_assignments", "markers", "share_viewers", "shares",
               "live_positions", "notifications", "email_log", "contacts", "sessions", "login_codes",
               "venue_exits", "relief_places", "venues", "events", "users", "crowd_watches", "trip_alerts"]
