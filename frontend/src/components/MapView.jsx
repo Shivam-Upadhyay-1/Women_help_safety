@@ -49,6 +49,7 @@ function loadStyle() {
 loadStyle().catch(() => {})
 
 const empty = { type: 'FeatureCollection', features: [] }
+const PERSON_COLORS = { share: '#5b8def', sos: '#e0473b' }
 
 function dotEl(cls, label) {
   const el = document.createElement('div')
@@ -59,14 +60,14 @@ function dotEl(cls, label) {
 
 const MapView = forwardRef(function MapView(
   { center, bounds, user, markers = [], routes = [], selectedRoute, crowd = [], escapePath, places = [],
-    shares = [], onLongPress, onMapClick, onMarkerClick, onPlaceClick, onRouteClick, className = '' }, ref) {
+    shares = [], people = [], onPersonClick, onLongPress, onMapClick, onMarkerClick, onPlaceClick, onRouteClick, className = '' }, ref) {
   const box = useRef(null)
   const map = useRef(null)
-  const dom = useRef({ user: null, markers: [], places: [], shares: [] })
+  const dom = useRef({ user: null, markers: [], places: [], shares: [], people: [] })
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(null)
   const cb = useRef({})
-  cb.current = { onLongPress, onMapClick, onRouteClick }
+  cb.current = { onLongPress, onMapClick, onRouteClick, onPersonClick }
 
   useImperativeHandle(ref, () => ({
     flyTo: (lon, lat, zoom = 15) => map.current?.flyTo({ center: [lon, lat], zoom, speed: 1.6 }),
@@ -107,6 +108,19 @@ const MapView = forwardRef(function MapView(
           paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'selected'], 6, 3.5],
             'line-opacity': ['case', ['get', 'removed'], 0.35, ['get', 'selected'], 1, 0.75],
             'line-dasharray': ['case', ['get', 'white'], ['literal', [1.5, 1.2]], ['literal', [1, 0]]] } })
+        // People I follow on the Live page: planned route (dashed) under the path taken (solid).
+        m.addSource('people', { type: 'geojson', data: empty })
+        m.addLayer({ id: 'people-route', type: 'line', source: 'people', filter: ['==', ['get', 'part'], 'route'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': ['case', ['get', 'selected'], 0.7, 0.35],
+            'line-dasharray': ['literal', [1.2, 1.4]] } })
+        m.addLayer({ id: 'people-trail-casing', type: 'line', source: 'people', filter: ['==', ['get', 'part'], 'trail'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#08080a', 'line-width': ['case', ['get', 'selected'], 8, 6] } })
+        m.addLayer({ id: 'people-trail', type: 'line', source: 'people', filter: ['==', ['get', 'part'], 'trail'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'selected'], 5, 3.5],
+            'line-opacity': ['case', ['get', 'selected'], 1, 0.6] } })
         m.addSource('escape', { type: 'geojson', data: empty })
         m.addLayer({ id: 'escape-casing', type: 'line', source: 'escape', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#ffffff', 'line-width': 9 } })
@@ -204,6 +218,33 @@ const MapView = forwardRef(function MapView(
       return new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map.current)
     })
   }, [ready, places, onPlaceClick])
+
+  // People I follow (Live page): route + trail lines, a dot for where they are, a flag for where they are going.
+  useEffect(() => {
+    if (!ready) return
+    const features = []
+    for (const p of people) {
+      const color = p.kind === 'sos' ? PERSON_COLORS.sos : PERSON_COLORS.share
+      if (p.route?.length > 1) features.push({ type: 'Feature', properties: { part: 'route', color, selected: !!p.selected }, geometry: { type: 'LineString', coordinates: p.route } })
+      if (p.trail?.length > 1) features.push({ type: 'Feature', properties: { part: 'trail', color, selected: !!p.selected }, geometry: { type: 'LineString', coordinates: p.trail } })
+    }
+    map.current.getSource('people').setData({ type: 'FeatureCollection', features })
+    dom.current.people.forEach((mk) => mk.remove())
+    dom.current.people = []
+    for (const p of people) {
+      const at = p.position ? [p.position.lon, p.position.lat] : p.trail?.[p.trail.length - 1]
+      if (at) {
+        const el = dotEl(`map-share${p.kind === 'sos' ? ' sos' : ''}${p.stale || !p.position ? ' stale' : ''}${p.selected ? ' on' : ''}`, p.owner)
+        el.textContent = (p.owner || '?').slice(0, 1).toUpperCase()
+        el.addEventListener('click', (e) => { e.stopPropagation(); cb.current.onPersonClick?.(p.id) })
+        dom.current.people.push(new maplibregl.Marker({ element: el }).setLngLat(at).addTo(map.current))
+      }
+      if (p.destination) {
+        dom.current.people.push(new maplibregl.Marker({ element: dotEl('map-dest', p.dest_name || 'Destination'), anchor: 'bottom' })
+          .setLngLat(p.destination).addTo(map.current))
+      }
+    }
+  }, [ready, people])
 
   // People who share their location with me
   useEffect(() => {

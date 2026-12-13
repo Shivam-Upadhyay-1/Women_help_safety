@@ -4,6 +4,8 @@ import { user as demoUser } from './data.js'
 import { Corners, Cta, PixelShield } from './components/ui.jsx'
 import SignIn from './components/SignIn.jsx'
 import { connectSocket, get, onLive, post, refreshMe, signOut, useAuth } from './lib/api.js'
+import { clearMyShare, refreshMyShare, useLiveSender, useMyShare } from './lib/live.js'
+import Live from './pages/Live.jsx'
 import Admin from './pages/Admin.jsx'
 import Overview from './pages/Overview.jsx'
 import SafeMap from './pages/SafeMap.jsx'
@@ -20,6 +22,7 @@ const NAV = [
   { id: 'monitor', label: 'Monitoring', icon: 'pulse' },
   { id: 'emergency', label: 'Emergency', icon: 'shield' },
   { id: 'companion', label: 'Companion', icon: 'chat' },
+  { id: 'live', label: 'Live', icon: 'pin' },
   { id: 'circle', label: 'Trusted circle', icon: 'users' },
   { id: 'activity', label: 'Activity', icon: 'list' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
@@ -64,21 +67,45 @@ export default function App() {
   const [config, setConfig] = useState(null)
   const [signIn, setSignIn] = useState(null)         // reason text, or null
   const [toasts, setToasts] = useState([])
-  const toast = useCallback((text) => {
+  const toast = useCallback((text, action = null) => {
     const id = Math.random()
-    setToasts((t) => [...t.slice(-2), { id, text }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000)
+    setToasts((t) => [...t.slice(-2), { id, text, action }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 12000 : 6000)
   }, [])
   const requireSignIn = useCallback((reason) => setSignIn(reason || 'Sign in to continue.'), [])
   const [sosResult, setSosResult] = useState(null)
 
   useEffect(() => { get('/v1/config').then(setConfig).catch(() => {}) }, [])
-  useEffect(() => { if (auth.token) { refreshMe(); connectSocket() } }, [auth.token])
+  useEffect(() => { if (auth.token) { refreshMe(); connectSocket(); refreshMyShare() } else clearMyShare() }, [auth.token])
+
+  // People sharing with me (badge on the Live nav item).
+  const [liveCount, setLiveCount] = useState({ all: 0, sos: 0 })
+  const refreshLiveCount = useCallback(() => {
+    if (!auth.token) { setLiveCount({ all: 0, sos: 0 }); return }
+    get('/v1/live').then((r) => {
+      const active = r.shares.filter((s) => s.active)
+      setLiveCount({ all: active.length, sos: active.filter((s) => s.kind === 'sos').length })
+    }).catch(() => {})
+  }, [auth.token])
+  useEffect(() => {
+    refreshLiveCount()
+    const t = setInterval(refreshLiveCount, 30000)
+    return () => clearInterval(t)
+  }, [refreshLiveCount])
+
   useEffect(() => onLive((m) => {
-    if (m.type === 'sos') toast(`SOS from ${m.from}. Open the Trusted circle page for their location, or call 112.`)
-    if (m.type === 'share_started') toast(`${m.from} started sharing their location with you.`)
-    if (m.type === 'share_ended') toast('A person stopped sharing their location with you.')
-  }), [toast])
+    if (m.type === 'sos') toast(`SOS from ${m.from}. Call them, or call 112 if you cannot reach them.`)
+    if (m.type === 'share_started') {
+      refreshLiveCount()
+      toast(m.kind === 'sos' ? `${m.from} pressed SOS. You can follow where they are going live.`
+        : `${m.from} started sharing their location with you.`, { label: 'Open Live', onClick: () => go('live') })
+    }
+    if (m.type === 'share_ended') { refreshLiveCount(); toast(m.kind === 'sos' ? 'An SOS alert you were following has ended.' : 'A person stopped sharing their location with you.') }
+  }), [toast, refreshLiveCount]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // My own sharing (normal or SOS): send my position every few seconds, whichever page is open.
+  const myShare = useMyShare()
+  useLiveSender(!!myShare.share, config?.sharing?.send_every_seconds || 5)
   // idle | countdown | active
   const [sos, setSos] = useState({ status: 'idle', step: 0, startedAt: null, reason: '', sosId: null })
   const [count, setCount] = useState(5)
@@ -138,7 +165,7 @@ export default function App() {
     setSosResult(null)
     if (!auth.token) { setSosResult({ error: 'Not signed in: no contacts could be told. Call 112.' }); return }
     const send = (lon, lat) => post('/v1/sos', { lon, lat })
-      .then((r) => { setSosResult(r); setSos((s) => (s.status === 'active' ? { ...s, sosId: r.sos_id } : s)) })
+      .then((r) => { setSosResult(r); setSos((s) => (s.status === 'active' ? { ...s, sosId: r.sos_id } : s)); refreshMyShare() })
       .catch((e) => setSosResult({ error: `${e.message} Call 112.` }))
     if (!navigator.geolocation) return send(null, null)
     navigator.geolocation.getCurrentPosition((p) => send(p.coords.longitude, p.coords.latitude), () => send(null, null),
@@ -153,7 +180,7 @@ export default function App() {
       setEnding(true)
       try {
         const id = sos.sosId || sosResult?.sos_id || (await get('/v1/sos/active')).sos_id
-        if (id) { await post(`/v1/sos/${id}/end`); setLastSosId(id) }
+        if (id) { await post(`/v1/sos/${id}/end`); setLastSosId(id); refreshMyShare() }
       } catch {
         toast('Could not tell your contacts you are safe. Try again.')
         setEnding(false)
@@ -185,16 +212,17 @@ export default function App() {
 
   const nav = NAV.filter((n) => !n.admin || auth.user?.is_admin)
   const current = NAV.find((n) => n.id === route)
-  const ctx = { go, sos, requestSos, cancelSos: cancel, ending, lastSosId, stepCount: STEP_COUNT, config, requireSignIn, toast, sosResult }
+  const ctx = { go, sos, requestSos, cancelSos: cancel, ending, lastSosId, myShare, refreshLiveCount, stepCount: STEP_COUNT, config, requireSignIn, toast, sosResult }
 
   const Page = {
     overview: Overview, map: SafeMap, monitor: Monitor, emergency: Emergency,
-    companion: Companion, circle: Circle, activity: Activity, settings: Settings, admin: Admin,
+    companion: Companion, live: Live, circle: Circle, activity: Activity, settings: Settings, admin: Admin,
   }[route]
   const user = { ...demoUser, area: config?.city || demoUser.area }
 
   const ticker = alertMode
-    ? ['SOS active', 'Location shared live',
+    ? ['SOS active',
+       myShare.share?.kind === 'sos' && myShare.share.viewers?.length ? `Location live to ${myShare.share.viewers.length} in the app` : 'Location sent by email and SMS',
        sosResult?.error ? 'Contacts not told: call 112' : sosResult?.emailed != null ? `${sosResult.emailed} contacts told` : 'Telling your contacts',
        'Call 112 if you can', 'Stay where people can see you', user.area]
     : ['Haven personal safety', user.area, 'Monitoring active', '2 contacts can see you', 'Next check-in 22:30', 'Audio processed on device']
@@ -213,6 +241,7 @@ export default function App() {
               <a key={n.id} href={`#${n.id}`} className={`nav-item ${on ? 'active' : ''}`} aria-current={on ? 'page' : undefined}>
                 {on ? `[ ${n.label} ]` : n.label}
                 {n.id === 'emergency' && sos.status === 'active' && <span className="nav-flag" />}
+                {n.id === 'live' && liveCount.all > 0 && <span className={`nav-count ${liveCount.sos ? 'sos' : ''}`}>{liveCount.all}</span>}
               </a>
             )
           })}
@@ -292,7 +321,12 @@ export default function App() {
       {signIn !== null && <SignIn reason={signIn} onClose={(ok) => { setSignIn(null); if (ok) toast('Signed in.') }} />}
 
       <div className="toasts" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}
+        {toasts.map((t) => (
+          <div key={t.id} className="toast">
+            {t.text}
+            {t.action && <button className="toast-action" onClick={() => { t.action.onClick(); setToasts((x) => x.filter((y) => y.id !== t.id)) }}>{t.action.label}</button>}
+          </div>
+        ))}
       </div>
     </div>
   )

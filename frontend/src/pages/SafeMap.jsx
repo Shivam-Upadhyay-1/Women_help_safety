@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import MapView, { CROWD_COLORS, LEVEL_COLORS } from '../components/MapView.jsx'
 import { Badge, Cta, Notice, PageHead } from '../components/ui.jsx'
-import { ApiError, del, deviceId, get, onLive, patch, post, useAuth } from '../lib/api.js'
+import { ApiError, del, deviceId, get, onLive, patch, post, setUser, useAuth } from '../lib/api.js'
+import { refreshMyShare, useMyShare } from '../lib/live.js'
 import { distanceM, distanceToLine, fmtDistance, fmtDuration, useLocation } from '../lib/location.js'
 
 const MODES = [
@@ -49,6 +50,7 @@ export default function SafeMap({ config, requireSignIn, toast }) {
   const [offlineVenues, setOfflineVenues] = useState(() => JSON.parse(localStorage.getItem('haven.venues') || '[]'))
   const [online, setOnline] = useState(navigator.onLine)
   const pos = loc.pos
+  const myShare = useMyShare()
 
   // ---------------- location: asked only when needed ----------------
   function needLocation(why) {
@@ -157,7 +159,8 @@ export default function SafeMap({ config, requireSignIn, toast }) {
   async function startTrip(route) {
     let id = null
     if (auth.token) {
-      try { id = (await post('/v1/trips', { mode, coords: route.coords })).id } catch { /* trip still works */ }
+      const destination = dest ? { name: dest.name, lon: dest.lon, lat: dest.lat } : null
+      try { id = (await post('/v1/trips', { mode, coords: route.coords, destination })).id } catch { /* trip still works */ }
     }
     if (!loc.pos?.manual) loc.request()
     setTrip({ id, route, track: [], started: Date.now() }); setOffRoute(false)
@@ -183,10 +186,33 @@ export default function SafeMap({ config, requireSignIn, toast }) {
       const pts = t.track.splice(0)
       try {
         if (pts.length) await post(`/v1/trips/${t.id}/track`, { points: pts })
-        await post(`/v1/trips/${t.id}/end`)
+        const r = await post(`/v1/trips/${t.id}/end`)
+        if (r.share_ended) { refreshMyShare(); toast('Trip ended. Your contacts can no longer see you.') }
         setRateTrip(t.id)
       } catch { /* ignore */ }
     }
+  }
+  // Share this trip (route, destination and live position) with everyone in the trusted circle.
+  const [sharingTrip, setSharingTrip] = useState(false)
+  async function shareTrip() {
+    if (!auth.token || !trip?.id) { requireSignIn('Sign in to share your trip with your trusted circle.'); return }
+    if (!auth.user?.consent_location) {
+      const ok = window.confirm('Share your live location and this route?\n\nOnly people in your trusted circle who have a Haven account can see it, ' +
+        'until the trip ends. Afterwards only you keep a record of the route, for 30 days.')
+      if (!ok) return
+      setUser(await post('/v1/me/consent', { location: true }))
+    }
+    setSharingTrip(true)
+    try {
+      const { contacts } = await get('/v1/contacts')
+      if (!contacts.length) { toast('Add people to your trusted circle first.'); return }
+      const minutes = Math.min(config?.sharing?.max_minutes || 1440, Math.max(60, Math.ceil((trip.route.duration_s || 0) * 2 / 60)))
+      const r = await post('/v1/shares', { contact_ids: contacts.map((c) => c.id), minutes, trip_id: trip.id })
+      refreshMyShare()
+      toast(r.in_app_viewers
+        ? `${r.in_app_viewers} ${r.in_app_viewers === 1 ? 'person' : 'people'} can follow your trip on their Live page.`
+        : 'Nobody in your circle has a Haven account yet, so they got an email with your location instead.')
+    } catch (e) { toast(e.message) } finally { setSharingTrip(false) }
   }
   async function sendRating(score) {
     try {
@@ -324,6 +350,8 @@ export default function SafeMap({ config, requireSignIn, toast }) {
               </div>
               <div className="btn-row">
                 {offRoute && <button className="btn btn-ghost" onClick={() => findRoutes()}>New route</button>}
+                {trip.id && !myShare.share && <button className="btn btn-ghost" disabled={sharingTrip} onClick={shareTrip}>{sharingTrip ? 'Sharing…' : 'Share with my circle'}</button>}
+                {myShare.share && <span className="small trip-shared">{myShare.share.kind === 'sos' ? 'SOS: shared live' : 'Shared live'}</span>}
                 <button className="btn btn-primary" onClick={endTrip}>End trip</button>
               </div>
             </div>

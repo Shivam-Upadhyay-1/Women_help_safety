@@ -4,6 +4,8 @@ Who may see a position is decided inside the database query itself
 (share_viewers), so calling the API directly gives nothing to anyone
 who is not approved.
 """
+import json
+
 import psycopg
 
 from ..geo import crowd_cell
@@ -19,6 +21,17 @@ class ShareError(Exception):
 
 def _pt(lon, lat) -> str:
     return f"ST_Transform(ST_SetSRID(ST_MakePoint({float(lon)}, {float(lat)}), 4326), {SRID})"
+
+
+def _coords(geojson: str | None) -> list:
+    if not geojson:
+        return []
+    g = json.loads(geojson)
+    return g["coordinates"] if g["type"] == "LineString" else [g["coordinates"]]
+
+
+def _geo(col: str) -> str:
+    return f"ST_AsGeoJSON(ST_Transform({col}, 4326), 6)"
 
 
 def map_link(lon: float, lat: float) -> str:
@@ -56,8 +69,17 @@ def add_contact(conn, user: dict, name: str, email: str, relation: str | None, p
         raise ShareError("This phone number is already saved for someone in your circle.")
 
 
-def delete_contact(conn, user: dict, contact_id: int) -> None:
-    conn.execute("DELETE FROM contacts WHERE id = %s AND owner_id = %s", (contact_id, user["id"]))
+def delete_contact(conn, user: dict, contact_id: int) -> list[int]:
+    """Removing someone also takes away their view of this person's shares, running or after an SOS.
+    Returns the viewer ids that lost access (to tell their open pages)."""
+    gone = conn.execute("DELETE FROM contacts WHERE id = %s AND owner_id = %s RETURNING email",
+                        (contact_id, user["id"])).fetchone()
+    if not gone:
+        return []
+    return [r["viewer_id"] for r in conn.execute("""
+        DELETE FROM share_viewers v USING shares s, users u
+        WHERE v.share_id = s.id AND s.owner_id = %s AND v.viewer_id = u.id AND u.email = %s
+        RETURNING v.viewer_id""", (user["id"], gone["email"])).fetchall()]
 
 
 # ---------------- sharing ----------------
@@ -67,8 +89,20 @@ def active_share(conn, owner_id: int) -> dict | None:
                            ORDER BY id DESC LIMIT 1""", (owner_id,)).fetchone()
 
 
+def _open_trip(conn, user_id: int, trip_id: int | None = None) -> dict | None:
+    """The user's trip in progress (the given one, or the latest started in the last 12 hours)."""
+    q = "SELECT * FROM trips WHERE user_id = %s AND ended_at IS NULL"
+    args: list = [user_id]
+    if trip_id is not None:
+        q += " AND id = %s"
+        args.append(trip_id)
+    else:
+        q += " AND started_at > now() - interval '12 hours'"
+    return conn.execute(q + " ORDER BY id DESC LIMIT 1", args).fetchone()
+
+
 def start_share(conn, user: dict, contact_ids: list[int], minutes: int | None, destination: dict | None,
-                s: dict = SETTINGS) -> dict:
+                s: dict = SETTINGS, trip_id: int | None = None) -> dict:
     sh = s["sharing"]
     if not user["consent_location"]:
         raise ShareError("Please agree to location sharing first.")
@@ -79,11 +113,23 @@ def start_share(conn, user: dict, contact_ids: list[int], minutes: int | None, d
                             (user["id"], contact_ids)).fetchall()
     if not contacts:
         raise ShareError("Choose at least one person from your trusted circle.")
+    running = active_share(conn, user["id"])
+    if running and running["kind"] == "sos":
+        raise ShareError("Your SOS alert is already sharing your location with your whole circle. "
+                         "It stops when you press \"I'm safe\".")
+    trip = _open_trip(conn, user["id"], trip_id) if trip_id is not None else None
+    if trip_id is not None and not trip:
+        raise ShareError("That trip has ended. Start a new trip, or share your location without a route.")
     stop_share(conn, user)
-    dest_sql = _pt(destination["lon"], destination["lat"]) if destination else "NULL"
-    share = conn.execute(f"""INSERT INTO shares (owner_id, ends_at, dest_name, destination)
-                             VALUES (%s, now() + make_interval(mins => %s), %s, {dest_sql}) RETURNING *""",
-                         (user["id"], minutes, (destination or {}).get("name"))).fetchone()
+    if trip:
+        share = conn.execute("""INSERT INTO shares (owner_id, ends_at, dest_name, destination, trip_id, route)
+                                VALUES (%s, now() + make_interval(mins => %s), %s, %s, %s, %s) RETURNING *""",
+                             (user["id"], minutes, trip["dest_name"], trip["destination"], trip["id"], trip["route"])).fetchone()
+    else:
+        dest_sql = _pt(destination["lon"], destination["lat"]) if destination else "NULL"
+        share = conn.execute(f"""INSERT INTO shares (owner_id, ends_at, dest_name, destination)
+                                 VALUES (%s, now() + make_interval(mins => %s), %s, {dest_sql}) RETURNING *""",
+                             (user["id"], minutes, (destination or {}).get("name"))).fetchone()
     viewers = conn.execute("""INSERT INTO share_viewers (share_id, viewer_id)
                               SELECT %s, u.id FROM users u WHERE u.email = ANY (%s)
                               RETURNING viewer_id""", (share["id"], [c["email"] for c in contacts])).fetchall()
@@ -101,7 +147,7 @@ def start_share(conn, user: dict, contact_ids: list[int], minutes: int | None, d
         conn.execute("INSERT INTO notifications (user_id, kind, payload) VALUES (%s, 'share_started', %s::jsonb)",
                      (v["viewer_id"], f'{{"from": "{who}", "share_id": {share["id"]}}}'))
     return {"id": share["id"], "ends_at": share["ends_at"].isoformat(), "in_app_viewers": len(viewers),
-            "emailed": len(contacts)}
+            "emailed": len(contacts), "with_route": share["route"] is not None}
 
 
 def stop_share(conn, user: dict, share_id: int | None = None) -> list[int]:
@@ -112,6 +158,8 @@ def stop_share(conn, user: dict, share_id: int | None = None) -> list[int]:
         q += " AND id = %s"
         args.append(share_id)
     stopped = conn.execute(q + " RETURNING id", args).fetchall()
+    for r in stopped:
+        finalize_share(conn, r["id"])
     viewers = []
     if stopped:
         viewers = [r["viewer_id"] for r in conn.execute("SELECT viewer_id FROM share_viewers WHERE share_id = ANY (%s)",
@@ -121,9 +169,55 @@ def stop_share(conn, user: dict, share_id: int | None = None) -> list[int]:
     return viewers
 
 
+def finalize_share(conn, share_id: int, s: dict = SETTINGS) -> None:
+    """When a share ends: the raw points become one simplified line (the record kept), then are deleted."""
+    conn.execute("""UPDATE shares SET finalized = true, trail = coalesce((
+                        SELECT CASE WHEN count(*) >= 2
+                                    THEN ST_SimplifyPreserveTopology(ST_MakeLine(geom ORDER BY at, id), %s) END
+                        FROM share_points WHERE share_id = %s), trail)
+                    WHERE id = %s""", (s["sharing"]["trail_simplify_m"], share_id, share_id))
+    conn.execute("DELETE FROM share_points WHERE share_id = %s", (share_id,))
+
+
+def start_sos_share(conn, user: dict, sos_id: int, s: dict = SETTINGS) -> dict:
+    """SOS: share live with every contact who has an account, with the trip's route if one is running.
+    Started by the user's own SOS press, so it does not wait for the sharing consent prompt."""
+    existing = conn.execute("""SELECT id FROM shares WHERE owner_id = %s AND sos_id = %s AND stopped_at IS NULL""",
+                            (user["id"], sos_id)).fetchone()
+    if existing:
+        return {"id": existing["id"], "viewers": []}
+    running = active_share(conn, user["id"])
+    trip = _open_trip(conn, user["id"])
+    share = conn.execute("""INSERT INTO shares (owner_id, kind, sos_id, ends_at, dest_name, destination, trip_id, route)
+                            VALUES (%s, 'sos', %s, now() + make_interval(mins => %s), %s, %s, %s, %s) RETURNING id""",
+                         (user["id"], sos_id, s["sharing"]["max_minutes"], trip and trip["dest_name"],
+                          trip and trip["destination"], trip and trip["id"], trip and trip["route"])).fetchone()
+    if running:
+        # Carry on the path already being shared, so contacts see where she walked before pressing SOS.
+        conn.execute("""INSERT INTO share_points (share_id, at, accuracy_m, geom)
+                        SELECT %s, at, accuracy_m, geom FROM share_points WHERE share_id = %s""", (share["id"], running["id"]))
+        stop_share(conn, user, running["id"])
+    viewers = conn.execute("""INSERT INTO share_viewers (share_id, viewer_id)
+                              SELECT %s, u.id FROM contacts c JOIN users u ON u.email = c.email
+                              WHERE c.owner_id = %s ON CONFLICT DO NOTHING RETURNING viewer_id""",
+                           (share["id"], user["id"])).fetchall()
+    return {"id": share["id"], "viewers": [v["viewer_id"] for v in viewers], "with_route": bool(trip and trip["route"])}
+
+
+def end_sos_share(conn, user: dict, sos_id: int) -> list[int]:
+    row = conn.execute("SELECT id FROM shares WHERE owner_id = %s AND sos_id = %s AND stopped_at IS NULL",
+                       (user["id"], sos_id)).fetchone()
+    return stop_share(conn, user, row["id"]) if row else []
+
+
 def update_position(conn, user: dict, lon: float, lat: float, accuracy: float | None, s: dict = SETTINGS) -> dict:
     stored = False
-    if active_share(conn, user["id"]):
+    share = active_share(conn, user["id"])
+    if share:
+        # Trail: only points accurate enough to draw a clean line.
+        if accuracy is None or accuracy <= s["sharing"]["trail_max_accuracy_m"]:
+            conn.execute(f"INSERT INTO share_points (share_id, accuracy_m, geom) VALUES (%s, %s, {_pt(lon, lat)})",
+                         (share["id"], accuracy))
         conn.execute(f"""INSERT INTO live_positions (user_id, accuracy_m, updated_at, geom)
                          VALUES (%s, %s, now(), {_pt(lon, lat)})
                          ON CONFLICT (user_id) DO UPDATE SET accuracy_m = EXCLUDED.accuracy_m,
@@ -133,7 +227,7 @@ def update_position(conn, user: dict, lon: float, lat: float, accuracy: float | 
         conn.execute("""INSERT INTO presence (user_id, cell, seen_at) VALUES (%s, %s, now())
                         ON CONFLICT (user_id) DO UPDATE SET cell = EXCLUDED.cell, seen_at = now()""",
                      (user["id"], crowd_cell((lon, lat), s)))
-    return {"shared": stored}
+    return {"shared": stored, "share_id": share["id"] if share else None}
 
 
 def visible_to(conn, viewer: dict, s: dict = SETTINGS) -> list[dict]:
@@ -155,6 +249,90 @@ def visible_to(conn, viewer: dict, s: dict = SETTINGS) -> list[dict]:
         out.append({**r, "ends_at": r["ends_at"].isoformat(),
                     "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None, "stale": stale})
     return out
+
+
+LIVE_TRAIL_FULL_POINTS = 500   # above this, viewers get a simplified line (a 24 h share is ~17,000 points)
+
+
+def _live_trail(conn, share_id: int, s: dict = SETTINGS) -> list:
+    n = conn.execute("SELECT count(*) AS n FROM share_points WHERE share_id = %s", (share_id,)).fetchone()["n"]
+    if n <= LIVE_TRAIL_FULL_POINTS:
+        return [_coords(p["g"])[0] for p in conn.execute(
+            f"SELECT {_geo('geom')} AS g FROM share_points WHERE share_id = %s ORDER BY at, id", (share_id,)).fetchall()]
+    line = conn.execute(f"""SELECT {_geo('ST_SimplifyPreserveTopology(ST_MakeLine(geom ORDER BY at, id), %s)')} AS g
+                            FROM share_points WHERE share_id = %s""", (s["sharing"]["trail_simplify_m"], share_id)).fetchone()["g"]
+    return _coords(line)
+
+
+def live_for(conn, viewer: dict, s: dict = SETTINGS) -> list[dict]:
+    """The Live page: shares this person may watch, with position, trail and planned route.
+    Normal shares only while running; after an SOS, also for sos_viewers_days. Checked in the query."""
+    sh = s["sharing"]
+    rows = conn.execute(f"""
+        SELECT sh.id, sh.kind, sh.sos_id, sh.created_at, sh.ends_at, sh.stopped_at, sh.dest_name,
+               coalesce(u.name, u.email) AS owner, u.id AS owner_id,
+               (sh.stopped_at IS NULL AND sh.ends_at > now()) AS active,
+               {_geo('sh.destination')} AS dest, {_geo('sh.route')} AS route, {_geo('sh.trail')} AS trail,
+               {_geo('lp.geom')} AS pos, lp.accuracy_m, lp.updated_at,
+               (lp.updated_at IS NULL OR now() - lp.updated_at > make_interval(secs => %(stale)s)) AS stale
+        FROM shares sh
+        JOIN share_viewers v ON v.share_id = sh.id AND v.viewer_id = %(viewer)s
+        JOIN users u ON u.id = sh.owner_id
+        LEFT JOIN live_positions lp ON lp.user_id = sh.owner_id AND sh.stopped_at IS NULL AND sh.ends_at > now()
+        WHERE (sh.stopped_at IS NULL AND sh.ends_at > now())
+           OR (sh.kind = 'sos' AND coalesce(sh.stopped_at, sh.ends_at) > now() - make_interval(days => %(sos_days)s))
+        ORDER BY (sh.kind = 'sos') DESC, (sh.stopped_at IS NULL AND sh.ends_at > now()) DESC, sh.created_at DESC""",
+        {"viewer": viewer["id"], "stale": sh["stale_after_seconds"], "sos_days": sh["sos_viewers_days"]}).fetchall()
+    out = []
+    for r in rows:
+        if r["active"]:
+            trail = _live_trail(conn, r["id"], s)
+        else:
+            trail = _coords(r["trail"])
+        pos = _coords(r["pos"])
+        dest = _coords(r["dest"])
+        out.append({
+            "id": r["id"], "kind": r["kind"], "owner": r["owner"], "owner_id": r["owner_id"], "active": r["active"],
+            "started_at": r["created_at"].isoformat(), "ends_at": r["ends_at"].isoformat(),
+            "ended_at": r["stopped_at"].isoformat() if r["stopped_at"] else None,
+            "dest_name": r["dest_name"], "destination": dest[0] if dest else None,
+            "route": _coords(r["route"]), "trail": trail,
+            "position": {"lon": pos[0][0], "lat": pos[0][1], "accuracy_m": r["accuracy_m"],
+                         "updated_at": r["updated_at"].isoformat(), "stale": r["stale"]} if pos else None,
+        })
+    return out
+
+
+def history(conn, user: dict, s: dict = SETTINGS) -> list[dict]:
+    """The owner's own record: route taken, place went to, date and time, for history_days."""
+    rows = conn.execute(f"""
+        SELECT id, kind, created_at, coalesce(stopped_at, CASE WHEN ends_at < now() THEN ends_at END) AS ended_at,
+               dest_name, {_geo('destination')} AS dest, {_geo('trail')} AS trail,
+               (SELECT count(*) FROM share_viewers v WHERE v.share_id = shares.id) AS viewers
+        FROM shares WHERE owner_id = %s AND created_at > now() - make_interval(days => %s)
+        ORDER BY created_at DESC""", (user["id"], s["sharing"]["history_days"])).fetchall()
+    out = []
+    for r in rows:
+        dest = _coords(r["dest"])
+        out.append({"id": r["id"], "kind": r["kind"], "started_at": r["created_at"].isoformat(),
+                    "ended_at": r["ended_at"].isoformat() if r["ended_at"] else None,
+                    "dest_name": r["dest_name"], "destination": dest[0] if dest else None,
+                    "trail": _coords(r["trail"]), "viewers": r["viewers"]})
+    return out
+
+
+def clear_history(conn, user: dict) -> int:
+    """Deletes the owner's finished shares (and with them what contacts could still see)."""
+    return len(conn.execute("""DELETE FROM shares WHERE owner_id = %s AND (stopped_at IS NOT NULL OR ends_at <= now())
+                               RETURNING id""", (user["id"],)).fetchall())
+
+
+def housekeeping(conn, s: dict = SETTINGS) -> None:
+    """Background: summarise shares that ran out, and delete records older than history_days."""
+    for r in conn.execute("""SELECT id FROM shares WHERE NOT finalized AND (stopped_at IS NOT NULL OR ends_at <= now())""").fetchall():
+        finalize_share(conn, r["id"], s)
+    conn.execute("""DELETE FROM shares WHERE coalesce(stopped_at, ends_at) < now() - make_interval(days => %s)""",
+                 (s["sharing"]["history_days"],))
 
 
 def end_expired(conn) -> list[tuple[int, list[int]]]:

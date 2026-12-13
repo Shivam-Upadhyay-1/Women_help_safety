@@ -77,11 +77,16 @@ def light_report(conn, user: dict, target, reporter, s: dict = SETTINGS) -> dict
 
 # ---------------- trips and ratings ----------------
 
-def start_trip(conn, user: dict, mode: str, coords) -> int:
-    wkt = "LINESTRING(" + ", ".join(f"{x} {y}" for x, y in coords) + ")" if coords and len(coords) >= 2 else None
-    row = conn.execute(f"""INSERT INTO trips (user_id, mode, route) VALUES (%s, %s,
-                           {'ST_Transform(ST_GeomFromText(%s, 4326), ' + str(SRID) + ')' if wkt else 'NULL'})
-                           RETURNING id""", (user["id"], mode, wkt) if wkt else (user["id"], mode)).fetchone()
+def start_trip(conn, user: dict, mode: str, coords, destination: dict | None = None) -> int:
+    wkt = "LINESTRING(" + ", ".join(f"{float(x)} {float(y)}" for x, y in coords) + ")" if coords and len(coords) >= 2 else None
+    dest = destination or {}
+    has_dest = dest.get("lon") is not None and dest.get("lat") is not None
+    row = conn.execute(f"""INSERT INTO trips (user_id, mode, route, dest_name, destination) VALUES (%s, %s,
+                           {'ST_Transform(ST_GeomFromText(%s, 4326), ' + str(SRID) + ')' if wkt else 'NULL'}, %s,
+                           {'ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 4326), ' + str(SRID) + ')' if has_dest else 'NULL'})
+                           RETURNING id""",
+                       [user["id"], mode] + ([wkt] if wkt else []) + [(dest.get("name") or "")[:120] or None]
+                       + ([float(dest["lon"]), float(dest["lat"])] if has_dest else [])).fetchone()
     return row["id"]
 
 

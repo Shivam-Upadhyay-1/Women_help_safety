@@ -92,7 +92,7 @@ function ToldList({ live }) {
   )
 }
 
-export default function Emergency({ sos, requestSos, cancelSos, ending, go, stepCount, sosResult, lastSosId }) {
+export default function Emergency({ sos, requestSos, cancelSos, ending, go, stepCount, sosResult, lastSosId, myShare }) {
   const sosId = sos.sosId || sosResult?.sos_id || null
   const live = useSosStatus(sos.status === 'active' ? sosId : lastSosId)
   if (sos.status !== 'active') {
@@ -227,13 +227,33 @@ export default function Emergency({ sos, requestSos, cancelSos, ending, go, step
           </Card>
 
           <Card title="Shared location" index="4">
-            <div className="loc">
-              <Icon name="pin" size={18} />
-              <div>
-                <div>Market Rd, near Station Rd junction</div>
-                <div className="muted small">12.9716° N, 77.6412° E · accurate to 8 m</div>
-              </div>
-            </div>
+            {(() => {
+              const sh = myShare?.share
+              const last = myShare?.last
+              const watchers = sh?.viewers?.length || 0
+              return (
+                <>
+                  <div className="loc">
+                    <Icon name="pin" size={18} />
+                    <div>
+                      {last ? (
+                        <>
+                          <div>{last.lat.toFixed(5)}° N, {last.lon.toFixed(5)}° E</div>
+                          <div className="muted small">Sent {Math.max(0, Math.round((Date.now() - last.at) / 1000))} s ago{last.accuracy ? ` · accurate to ${Math.round(last.accuracy)} m` : ''}</div>
+                        </>
+                      ) : <div className="muted small">{myShare?.error || 'Waiting for your location…'}</div>}
+                    </div>
+                  </div>
+                  <p className="small mt">
+                    {!sh ? 'Live sharing has not started.'
+                      : watchers ? `${sh.viewers.join(', ')} can follow you live on their Live page${sh.with_route ? ', with the route you were taking' : ''}.`
+                        : 'Nobody in your circle has a Haven account, so nobody can follow you live. They got your location by email and SMS.'}
+                  </p>
+                  {myShare?.error && last && <p className="small tone-warn">{myShare.error}</p>}
+                  <p className="small muted">Keep this page open: your phone sends your location every few seconds while it is on screen.</p>
+                </>
+              )
+            })()}
             <button className="btn btn-ghost full mt" onClick={() => go('map')}>
               <Icon name="map" size={16} /> Open safe map
             </button>

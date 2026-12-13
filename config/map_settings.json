@@ -118,7 +118,8 @@
   },
   "offline_venue_radius_m": 1000,
   "off_route_warn_m": 50,
-  "sharing": { "default_minutes": 60, "max_minutes": 1440, "stale_after_seconds": 120 },
+  "sharing": { "default_minutes": 60, "max_minutes": 1440, "stale_after_seconds": 120, "send_every_seconds": 5,
+               "trail_max_accuracy_m": 50, "trail_simplify_m": 5, "history_days": 30, "sos_viewers_days": 7 },
   "external_caps": { "geocode": 1000, "route_requests": 5000 },
   "timeouts_ms": { "route_provider": 4000, "geocode": 2500 },
   "sos_gateway": {

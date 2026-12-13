@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
-import MapView from '../components/MapView.jsx'
 import { Badge, Card, Cta, Notice, PageHead } from '../components/ui.jsx'
 import { del, get, onLive, post, setUser, useAuth } from '../lib/api.js'
-import { keepScreenOn } from '../lib/location.js'
+import { refreshMyShare, useMyShare } from '../lib/live.js'
 
 const DURATIONS = [[30, '30 min'], [60, '1 hour'], [180, '3 hours'], [720, '12 hours'], [1440, '24 hours']]
 
@@ -15,7 +14,7 @@ function ago(iso) {
   return `${Math.round(s / 3600)} h ago`
 }
 
-export default function Circle({ config, requireSignIn, toast }) {
+export default function Circle({ requireSignIn, toast, go }) {
   const auth = useAuth()
   const [contacts, setContacts] = useState([])
   const [form, setForm] = useState({ name: '', email: '', relation: '', phone: '' })
@@ -25,8 +24,7 @@ export default function Circle({ config, requireSignIn, toast }) {
   const [pick, setPick] = useState([])
   const [minutes, setMinutes] = useState(60)
   const [visible, setVisible] = useState([])
-  const watchId = useRef(null)
-  const lock = useRef(null)
+  const sending = useMyShare()
 
   const load = useCallback(() => {
     if (!auth.token) return
@@ -48,18 +46,7 @@ export default function Circle({ config, requireSignIn, toast }) {
     return () => clearInterval(t)
   }, [auth.token])
 
-  // While sharing: send position, keep the screen on.
-  useEffect(() => {
-    if (!mine) return
-    let last = 0
-    watchId.current = navigator.geolocation?.watchPosition((p) => {
-      if (Date.now() - last < 8000) return
-      last = Date.now()
-      post('/v1/position', { lon: p.coords.longitude, lat: p.coords.latitude, accuracy: p.coords.accuracy }).catch(() => {})
-    }, () => toast('Location is off, so your contacts cannot see where you are.'), { enableHighAccuracy: true })
-    keepScreenOn().then((l) => { lock.current = l })
-    return () => { navigator.geolocation?.clearWatch(watchId.current); lock.current?.release?.() }
-  }, [mine?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Position sending while sharing runs app-wide (lib/live.js), so it keeps going on other pages.
 
   if (!auth.token) {
     return (
@@ -87,12 +74,12 @@ export default function Circle({ config, requireSignIn, toast }) {
     try {
       const r = await post('/v1/shares', { contact_ids: pick, minutes })
       toast(`Sharing with ${r.in_app_viewers} in the app; ${r.emailed} emailed your last known location.`)
-      setPick([]); load()
+      setPick([]); load(); refreshMyShare()
     } catch (e) { toast(e.message) }
   }
   async function stopSharing() {
     await del(`/v1/shares/${mine.id}`).catch(() => {})
-    setMine(null); toast('Sharing stopped. Your position was deleted.')
+    setMine(null); refreshMyShare(); toast('Sharing stopped. Your contacts can no longer see you.')
   }
 
   const center = visible.find((v) => v.lon != null)
@@ -105,8 +92,11 @@ export default function Circle({ config, requireSignIn, toast }) {
         <div className="share-banner">
           <Icon name="share" size={18} />
           <div><strong>You are sharing your live location</strong>
-            <span>With {mine.viewers.join(', ') || 'your chosen contacts'} until {new Date(mine.ends_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Keep this page open.</span></div>
-          <button className="btn btn-light" onClick={stopSharing}>Stop now</button>
+            <span>{mine.viewers.length ? `${mine.viewers.join(', ')} can follow you on their Live page` : 'None of the people you chose have a Haven account, so they got one email with your location'}
+              {mine.kind === 'sos' ? ' until you end the SOS alert.' : ` until ${new Date(mine.ends_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}
+              {' '}Keep Haven open on your phone{sending.last ? `; last sent ${Math.max(0, Math.round((Date.now() - sending.last.at) / 1000))} s ago` : ''}.</span>
+            {sending.error && <span className="small">{sending.error}</span>}</div>
+          {mine.kind !== 'sos' && <button className="btn btn-light" onClick={stopSharing}>Stop now</button>}
         </div>
       )}
 
@@ -172,22 +162,16 @@ export default function Circle({ config, requireSignIn, toast }) {
               <div key={v.id} className="share-row">
                 <strong>{v.owner}</strong>
                 <span className={`small ${v.stale ? 'tone-warn' : 'muted'}`}>Last updated {ago(v.updated_at)}{v.stale ? ' — position may be out of date' : ''}</span>
-                {v.dest_name && <span className="small muted">Heading to {v.dest_name}</span>}
               </div>
             ))}
+            <button className="btn btn-ghost full mt" onClick={() => go('live')}><Icon name="pin" size={15} /> Open Live to follow them on the map</button>
           </Card>
         </div>
       </div>
 
-      {visible.some((v) => v.lon != null) && (
-        <Card title="Live map" index="4" pad={false}>
-          <div className="circle-map">
-            <MapView center={[center.lon, center.lat]} bounds={config?.bbox || [77.46, 12.83, 77.78, 13.14]} shares={visible} />
-          </div>
-        </Card>
-      )}
       <Notice tone="info" icon="lock" title="Who can see your location">
-        Only the people you tick, only while sharing is on. Haven keeps just your latest position and deletes it as soon as sharing ends.
+        Only the people you tick who have a Haven account, only while sharing is on (and for 7 days after an SOS). When sharing ends,
+        Haven keeps only the route you took, where you went and when, for 30 days, visible to you alone.
       </Notice>
     </div>
   )

@@ -290,3 +290,31 @@ CREATE TABLE IF NOT EXISTS sos_jobs (
     done_at     timestamptz
 );
 CREATE INDEX IF NOT EXISTS sos_jobs_queue ON sos_jobs (status, created_at) WHERE status IN ('queued', 'sending');
+
+-- ---------------------------------------------------------------
+-- Live location sharing with a trail, and SOS sharing (Live page)
+-- Raw points live only while a share runs; when it ends they become one simplified
+-- line (shares.trail). The owner keeps that record 30 days; after an SOS the contacts
+-- can still see it for 7 days.
+-- ---------------------------------------------------------------
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS dest_name text;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS destination geometry(Point, 32643);
+
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'share';
+ALTER TABLE shares DROP CONSTRAINT IF EXISTS shares_kind_check;
+ALTER TABLE shares ADD CONSTRAINT shares_kind_check CHECK (kind IN ('share', 'sos'));
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS sos_id bigint REFERENCES sos_events(id) ON DELETE SET NULL;
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS trip_id bigint REFERENCES trips(id) ON DELETE SET NULL;
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS route geometry(LineString, 32643);   -- planned route, if on a trip
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS trail geometry(LineString, 32643);   -- path taken, written when it ends
+ALTER TABLE shares ADD COLUMN IF NOT EXISTS finalized boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS shares_owner_active ON shares (owner_id) WHERE stopped_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS share_points (
+    id          bigserial PRIMARY KEY,
+    share_id    bigint NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+    at          timestamptz NOT NULL DEFAULT now(),
+    accuracy_m  real,
+    geom        geometry(Point, 32643) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS share_points_share_at ON share_points (share_id, at);

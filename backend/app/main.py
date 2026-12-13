@@ -58,6 +58,7 @@ def _background_once(tick: int):
             hub.push(uid, msg)
         for uid, msg in misc.watches_cleared(c):
             hub.push(uid, msg)
+        sharing.housekeeping(c)
         for owner, viewers in sharing.end_expired(c):
             for v in viewers:
                 hub.push(v, {"type": "share_ended", "owner": owner})
@@ -230,6 +231,7 @@ class ReportReq(BaseModel):
 class TripReq(BaseModel):
     mode: str = "walk"
     coords: list[LonLat] = []
+    destination: dict | None = None    # {"name", "lon", "lat"}: shown to the people you share the trip with
 
 
 class TrackReq(BaseModel):
@@ -245,17 +247,18 @@ class ShareReq(BaseModel):
     contact_ids: list[int]
     minutes: int | None = None
     destination: dict | None = None
+    trip_id: int | None = None         # share this trip's planned route and destination too
 
 
 class PositionReq(BaseModel):
-    lon: float
-    lat: float
-    accuracy: float | None = None
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+    accuracy: float | None = Field(default=None, ge=0, le=100000)
 
 
 class SosReq(BaseModel):
-    lon: float | None = None
-    lat: float | None = None
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
 
 
 class WatchReq(BaseModel):
@@ -598,7 +601,9 @@ def contacts_add(req: ContactReq, user: dict = Depends(require_user)):
 @app.delete("/v1/contacts/{contact_id}")
 def contacts_delete(contact_id: int, user: dict = Depends(require_user)):
     with db.connection() as c:
-        sharing.delete_contact(c, user, contact_id)
+        lost = sharing.delete_contact(c, user, contact_id)
+    for v in lost:
+        hub.push(v, {"type": "share_ended", "owner": user["id"]})
     return {"ok": True}
 
 
@@ -651,7 +656,7 @@ def report(req: ReportReq, user: dict = Depends(require_user)):
 @app.post("/v1/trips")
 def trip_start(req: TripReq, user: dict = Depends(require_user)):
     with db.connection() as c:
-        return {"id": reports.start_trip(c, user, req.mode, req.coords)}
+        return {"id": reports.start_trip(c, user, req.mode, req.coords, req.destination)}
 
 
 @app.post("/v1/trips/{trip_id}/track")
@@ -667,7 +672,13 @@ def trip_track(trip_id: int, req: TrackReq, user: dict = Depends(require_user)):
 def trip_end(trip_id: int, user: dict = Depends(require_user)):
     with db.connection() as c:
         reports.end_trip(c, user, trip_id)
-    return {"ok": True}
+        # Sharing that was started for this trip ends with it (an SOS share does not).
+        linked = c.execute("""SELECT id FROM shares WHERE owner_id = %s AND trip_id = %s AND kind = 'share'
+                              AND stopped_at IS NULL""", (user["id"], trip_id)).fetchone()
+        viewers = sharing.stop_share(c, user, linked["id"]) if linked else []
+    for v in viewers:
+        hub.push(v, {"type": "share_ended", "owner": user["id"]})
+    return {"ok": True, "share_ended": bool(linked)}
 
 
 @app.post("/v1/ratings")
@@ -684,11 +695,11 @@ def rate(req: RatingReq, user: dict = Depends(require_user)):
 def share_start(req: ShareReq, user: dict = Depends(require_user)):
     with db.connection() as c:
         try:
-            out = sharing.start_share(c, user, req.contact_ids, req.minutes, req.destination)
+            out = sharing.start_share(c, user, req.contact_ids, req.minutes, req.destination, trip_id=req.trip_id)
         except sharing.ShareError as e:
             bad(e)
         for v in c.execute("SELECT viewer_id FROM share_viewers WHERE share_id = %s", (out["id"],)).fetchall():
-            hub.push(v["viewer_id"], {"type": "share_started", "from": user["name"] or user["email"]})
+            hub.push(v["viewer_id"], {"type": "share_started", "from": user["name"] or user["email"], "kind": "share"})
     return out
 
 
@@ -700,17 +711,41 @@ def share_mine(user: dict = Depends(require_user)):
             return {"share": None}
         viewers = c.execute("""SELECT coalesce(u.name, u.email) AS name FROM share_viewers v JOIN users u ON u.id = v.viewer_id
                                WHERE v.share_id = %s""", (s["id"],)).fetchall()
-    return {"share": {"id": s["id"], "ends_at": s["ends_at"].isoformat(), "dest_name": s["dest_name"],
+    return {"share": {"id": s["id"], "kind": s["kind"], "ends_at": s["ends_at"].isoformat(), "dest_name": s["dest_name"],
+                      "with_route": s["route"] is not None, "sos_id": s["sos_id"],
                       "viewers": [v["name"] for v in viewers]}}
+
+
+# Registered before /v1/shares/{share_id} so "history" is not read as a share id.
+@app.delete("/v1/shares/history")
+def share_history_clear(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return {"deleted": sharing.clear_history(c, user)}
 
 
 @app.delete("/v1/shares/{share_id}")
 def share_stop(share_id: int, user: dict = Depends(require_user)):
     with db.connection() as c:
+        sh = c.execute("SELECT kind, stopped_at FROM shares WHERE id = %s AND owner_id = %s", (share_id, user["id"])).fetchone()
+        if sh and sh["kind"] == "sos" and sh["stopped_at"] is None:
+            raise HTTPException(409, "This is your SOS alert's sharing. Press \"I'm safe, end alert\" to stop it.")
         viewers = sharing.stop_share(c, user, share_id)
     for v in viewers:
         hub.push(v, {"type": "share_ended", "owner": user["id"]})
     return {"stopped": True}
+
+
+@app.get("/v1/live")
+def live(user: dict = Depends(require_user)):
+    """Everyone sharing with me now (and SOS trips of the last 7 days): position, trail, planned route."""
+    with db.connection() as c:
+        return {"shares": sharing.live_for(c, user)}
+
+
+@app.get("/v1/shares/history")
+def share_history(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return {"shares": sharing.history(c, user), "keep_days": SETTINGS["sharing"]["history_days"]}
 
 
 @app.get("/v1/shares/visible")
@@ -725,8 +760,10 @@ def position(req: PositionReq, user: dict = Depends(require_user)):
         out = sharing.update_position(c, user, req.lon, req.lat, req.accuracy)
         if out["shared"]:
             s = sharing.active_share(c, user["id"])
+            msg = {"type": "position", "owner": user["id"], "share_id": s["id"], "lon": req.lon, "lat": req.lat,
+                   "accuracy": req.accuracy, "trail": req.accuracy is None or req.accuracy <= SETTINGS["sharing"]["trail_max_accuracy_m"]}
             for v in c.execute("SELECT viewer_id FROM share_viewers WHERE share_id = %s", (s["id"],)).fetchall():
-                hub.push(v["viewer_id"], {"type": "position", "owner": user["id"], "lon": req.lon, "lat": req.lat})
+                hub.push(v["viewer_id"], msg)
     return out
 
 
@@ -736,10 +773,15 @@ def sos(req: SosReq, user: dict = Depends(require_user)):
     with db.connection() as c:
         out = sharing.sos(c, user, req.lon, req.lat)
         q = alerts.queue_sos(c, user, req.lon, req.lat)
+        live_share = sharing.start_sos_share(c, user, q["sos_id"])   # contacts with accounts follow live
+        if req.lon is not None and req.lat is not None:
+            sharing.update_position(c, user, req.lon, req.lat, None)
     for uid in out["in_app"]:
         hub.push(uid, {"type": "sos", "from": user["name"] or user["email"], "lon": req.lon, "lat": req.lat})
     hub.push(user["id"], {"type": "sos_update", "sos_id": q["sos_id"]})
-    return {"emailed": out["emailed"], "in_app": len(out["in_app"]), "dial": out["dial"],
+    for v in live_share["viewers"]:
+        hub.push(v, {"type": "share_started", "from": user["name"] or user["email"], "kind": "sos"})
+    return {"live_viewers": len(live_share["viewers"]), "live_share_id": live_share["id"],"emailed": out["emailed"], "in_app": len(out["in_app"]), "dial": out["dial"],
             "sos_id": q["sos_id"], "sms_queued": q["sms_queued"], "calls_queued": q["calls_queued"],
             "no_phone": q["no_phone"], "gateway_online": gateway.link.online and alerts.gateway_enabled(),
             "gateway_enabled": alerts.gateway_enabled(), "email_mode": S.EMAIL_MODE}
@@ -767,9 +809,12 @@ def sos_status(sos_id: int, user: dict = Depends(require_user)):
 def sos_end(sos_id: int, user: dict = Depends(require_user)):
     with db.connection() as c:
         out = alerts.end_sos(c, user, sos_id)
+        viewers = sharing.end_sos_share(c, user, sos_id) if out is not None else []
     if out is None:
         raise HTTPException(404, "Not found")
     hub.push(user["id"], {"type": "sos_update", "sos_id": sos_id})
+    for v in viewers:
+        hub.push(v, {"type": "share_ended", "owner": user["id"], "kind": "sos"})
     return out
 
 
