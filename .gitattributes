@@ -1,0 +1,2 @@
+# Files copied to the Android phone must keep Linux line endings (LF), or start-haven will not run at boot.
+gateway_phone/** text eol=lf
