@@ -18,7 +18,6 @@ circle with your live location when you press SOS.
 | `accident.py`, `int1.py`, `gemini.py` | Impact/crash sound detection and the emergency check-in + alert flow |
 | `siren_*.py`, `email_test.py` | Siren detection and email alerts |
 | `voice_service.py` | Voice companion (Whisper + emotion + Gemini) |
-| `app.py` | Camera stream with signal colour detection |
 
 ## Run the frontend
 
