@@ -1,0 +1,9 @@
+{
+  "test_macro_f1": 0.9403586022066053,
+  "test_sos_f1": 0.8720379146919431,
+  "test_sos_recall": 0.8251121076233184,
+  "test_false_trigger": 0.012809564474807857,
+  "mendeley_normal_trigger": 0.08281444582814446,
+  "mendeley_danger_women_trigger": 0.2210984907421814,
+  "mendeley_danger_child_trigger": 0.056103575832305796
+}

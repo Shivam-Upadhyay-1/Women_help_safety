@@ -1,0 +1,16 @@
+model,split,accuracy,macro_f1,sos_recall,false_trigger
+final_model,train (folds 0-1),0.989,0.988,0.993,0.011
+final_model,validation (fold 2),0.971,0.953,0.91,0.017
+final_model,test (fold 3),0.973,0.963,0.942,0.024
+seed_tuned_42,train (folds 0-1),0.984,0.982,0.989,0.027
+seed_tuned_42,validation (fold 2),0.966,0.954,0.929,0.038
+seed_tuned_42,test (fold 3),0.964,0.949,0.955,0.053
+seed_tuned_1,train (folds 0-1),0.987,0.987,0.993,0.018
+seed_tuned_1,validation (fold 2),0.966,0.949,0.91,0.029
+seed_tuned_1,test (fold 3),0.971,0.954,0.951,0.037
+seed_tuned_2,train (folds 0-1),0.988,0.988,0.993,0.014
+seed_tuned_2,validation (fold 2),0.971,0.956,0.929,0.021
+seed_tuned_2,test (fold 3),0.974,0.962,0.933,0.027
+seed_tuned_3,train (folds 0-1),0.992,0.992,0.998,0.017
+seed_tuned_3,validation (fold 2),0.971,0.952,0.934,0.021
+seed_tuned_3,test (fold 3),0.98,0.971,0.96,0.028

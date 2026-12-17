@@ -1,0 +1,19 @@
+{
+  "best_val_score": 0.9131720145826945,
+  "best_epoch": 14,
+  "epochs_run": 18,
+  "train_folds": [
+    0,
+    1
+  ],
+  "val_fold": 2,
+  "minutes": 2.27,
+  "best_val_metrics": {
+    "loss": 0.564451751689757,
+    "macro_f1": 0.9437353335132151,
+    "sos_f1": 0.8826086956521739,
+    "val_score": 0.9131720145826945,
+    "sos_recall": 0.9575471698113207,
+    "sos_false_rate": 0.04025044722719141
+  }
+}

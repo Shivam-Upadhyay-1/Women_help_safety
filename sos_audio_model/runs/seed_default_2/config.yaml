@@ -1,0 +1,100 @@
+data:
+  sample_rate: 32000
+  window_s: 4.0
+  eval_hop_s: 0.5
+  classes:
+  - background
+  - crash
+  - scream
+  - siren
+  - tire_skid
+  sos_classes:
+  - crash
+  - scream
+  n_folds: 4
+  test_fold: 3
+  val_fold: 2
+  include_laion_synthetic: false
+  scream_audit_min_prob: 0.02
+  scream_audit_datasets:
+  - asvp
+  - laion
+  seed: 2
+model:
+  name: mn10_as
+  pretrained: pretrained/mn10_as_mAP_471.pt
+  n_mels: 128
+  head_dropout: 0.2
+train:
+  device: cuda
+  precision: bf16
+  epochs: 18
+  samples_per_epoch: 6000
+  batch_size: 96
+  lr: 0.0006
+  weight_decay: 0.001
+  warmup_epochs: 2
+  label_smoothing: 0.1
+  early_stop_patience: 8
+  num_workers: 0
+augment:
+  bg_mix_prob: 0.7
+  snr_db_min: 0.0
+  snr_db_max: 20.0
+  zero_pad_prob: 0.15
+  gain_db: 8.0
+  lowpass_prob: 0.25
+  lowpass_hz_min: 1500.0
+  lowpass_hz_max: 6000.0
+  mixup_prob: 0.5
+  mixup_alpha: 0.3
+  freq_mask: 24
+  time_mask: 40
+sos:
+  threshold: 0.5
+  consecutive: 2
+tuning:
+  trials: 24
+  epochs: 18
+  objective: val_score
+  space:
+    lr:
+    - 0.0001
+    - 0.002
+    - log
+    weight_decay:
+    - 1.0e-05
+    - 0.05
+    - log
+    batch_size:
+    - 48
+    - 64
+    - 96
+    - 128
+    label_smoothing:
+    - 0.0
+    - 0.2
+    head_dropout:
+    - 0.0
+    - 0.5
+    bg_mix_prob:
+    - 0.3
+    - 0.9
+    snr_db_min:
+    - -5.0
+    - 10.0
+    snr_db_max:
+    - 12.0
+    - 30.0
+    mixup_prob:
+    - 0.0
+    - 0.8
+    mixup_alpha:
+    - 0.1
+    - 1.0
+    freq_mask:
+    - 0
+    - 48
+    time_mask:
+    - 0
+    - 80

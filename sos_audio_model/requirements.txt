@@ -1,0 +1,23 @@
+# Full environment: preprocessing, EDA, training, tuning, evaluation (Python 3.13).
+# Install PyTorch first (it comes from its own index), then this file:
+#   GPU (training):  pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+#   CPU (laptop):    pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+#   then:            pip install -r requirements.txt
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.10.0
+joblib==1.6.0
+librosa==1.1.0
+soundfile==0.14.0
+soxr==1.2.0
+sounddevice==0.5.6
+PyYAML==6.0.5
+matplotlib==3.11.2
+seaborn==0.13.2
+tabulate==0.10.0
+tqdm==4.70.2
+optuna==5.1.0
+transformers==5.27.1
+onnx==1.23.2
+onnxruntime==1.32.0

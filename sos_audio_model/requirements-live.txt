@@ -1,0 +1,9 @@
+# Minimal environment to run the trained model on the microphone (live_mic.py) on an ordinary laptop.
+# 1) CPU PyTorch:  pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+# 2) this file:    pip install -r requirements-live.txt
+numpy==2.5.5
+PyYAML==6.0.5
+sounddevice==0.5.6
+soundfile==0.14.0
+soxr==1.2.0
+librosa==1.1.0        # only for --file (reading recordings)

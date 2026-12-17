@@ -1,0 +1,52 @@
+[
+  {
+    "model":"seed_tuned_42",
+    "threshold (from val)":0.55,
+    "val macro F1":0.9536812389,
+    "test macro F1":0.9494761228,
+    "test SOS recall":0.9551569507,
+    "test SOS F1":0.8765432099,
+    "test false trigger":0.0426985482,
+    "Mendeley normal false trigger":0.022882939
+  },
+  {
+    "model":"seed_tuned_1",
+    "threshold (from val)":0.5,
+    "val macro F1":0.9493876414,
+    "test macro F1":0.9543449196,
+    "test SOS recall":0.9506726457,
+    "test SOS F1":0.8870292887,
+    "test false trigger":0.0367207515,
+    "Mendeley normal false trigger":0.12873599
+  },
+  {
+    "model":"seed_tuned_2",
+    "threshold (from val)":0.6,
+    "val macro F1":0.9559051053,
+    "test macro F1":0.9615486861,
+    "test SOS recall":0.9192825112,
+    "test SOS F1":0.9111111111,
+    "test false trigger":0.0187873612,
+    "Mendeley normal false trigger":0.0663138232
+  },
+  {
+    "model":"seed_tuned_3",
+    "threshold (from val)":0.6,
+    "val macro F1":0.9517166763,
+    "test macro F1":0.9707988497,
+    "test SOS recall":0.9551569507,
+    "test SOS F1":0.9281045752,
+    "test false trigger":0.0196413322,
+    "Mendeley normal false trigger":0.0188356164
+  },
+  {
+    "model":"ensemble",
+    "threshold (from val)":0.55,
+    "val macro F1":0.9526104299,
+    "test macro F1":0.9633439134,
+    "test SOS recall":0.9417040359,
+    "test SOS F1":0.9110629067,
+    "test false trigger":0.023911187,
+    "Mendeley normal false trigger":0.0312889166
+  }
+]
