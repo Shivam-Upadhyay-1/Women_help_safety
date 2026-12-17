@@ -1,0 +1,26 @@
+# Committed on purpose: src/ (preprocessing, training, evaluation, live mic), config.yaml, reports/,
+# data/index.csv + data/cache/*.csv (preprocessing outputs), pretrained/ (AudioSet weights),
+# third_party/EfficientAT (model code), runs/final_model + its 4 member runs (trained weights).
+
+# The repository root ignores *.csv; inside this folder CSVs are pipeline outputs and results, so keep them
+!*.csv
+# The root also ignores every data/ folder (map downloads); here data/ holds the clip index, so keep it
+!data/
+
+# Environment and caches (large, machine-specific; rebuild with requirements.txt)
+.venv/
+.cache/
+.pip-tmp/
+
+# Decoded audio caches: 0.1-1.6 GB each (over GitHub's 100 MB file limit) and derived from third-party
+# dataset audio. Rebuilt by `python preprocess.py`.
+data/cache/*.npy
+
+# Weights of experiment runs that are not part of the final model (their config/history/summary are kept).
+# The final ensemble members (seed_tuned_42, seed_tuned_1, seed_tuned_2, seed_tuned_3) keep their best.pt.
+runs/tuning/**/best.pt
+runs/seed_default_*/best.pt
+runs/final_model_40ep/best.pt
+
+# Audio saved by `live_mic.py --save-alerts`: recordings of the room, never commit
+alerts/

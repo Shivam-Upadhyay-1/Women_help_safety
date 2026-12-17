@@ -1,0 +1,222 @@
+{
+  "test": {
+    "macro_f1": 0.9633439134101567,
+    "accuracy": 0.9734576757532282,
+    "sos_precision": 0.8823529411764706,
+    "sos_recall": 0.9417040358744395,
+    "sos_f1": 0.911062906724512,
+    "sos_false_trigger_rate": 0.02391118701964133,
+    "sos_f1_by_class": 0.9217391304347826,
+    "per_class": {
+      "background": {
+        "precision": 0.9896713615023475,
+        "recall": 0.978644382544104,
+        "f1-score": 0.9841269841269841,
+        "support": 1077.0
+      },
+      "crash": {
+        "precision": 0.8928571428571429,
+        "recall": 1.0,
+        "f1-score": 0.9433962264150944,
+        "support": 50.0
+      },
+      "scream": {
+        "precision": 0.8895027624309392,
+        "recall": 0.930635838150289,
+        "f1-score": 0.9096045197740112,
+        "support": 173.0
+      },
+      "siren": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 44.0
+      },
+      "tire_skid": {
+        "precision": 1.0,
+        "recall": 0.96,
+        "f1-score": 0.9795918367346939,
+        "support": 50.0
+      },
+      "accuracy": 0.9734576757532282,
+      "macro avg": {
+        "precision": 0.9544062533580859,
+        "recall": 0.9738560441388786,
+        "f1-score": 0.9633439134101567,
+        "support": 1394.0
+      },
+      "weighted avg": {
+        "precision": 0.974464054075637,
+        "recall": 0.9734576757532282,
+        "f1-score": 0.9737559160567828,
+        "support": 1394.0
+      }
+    }
+  },
+  "threshold_sweep": [
+    {
+      "threshold": 0.3,
+      "val_sos_recall": 0.9669811320754716,
+      "test_sos_recall": 0.9820627802690582,
+      "test_sos_precision": 0.7711267605633803,
+      "test_sos_f1": 0.863905325443787,
+      "test_false_trigger": 0.05550811272416738,
+      "mendeley_normal_trigger": 0.1386986301369863
+    },
+    {
+      "threshold": 0.35,
+      "val_sos_recall": 0.9575471698113207,
+      "test_sos_recall": 0.9775784753363229,
+      "test_sos_precision": 0.8014705882352942,
+      "test_sos_f1": 0.8808080808080808,
+      "test_false_trigger": 0.04611443210930828,
+      "mendeley_normal_trigger": 0.1095890410958904
+    },
+    {
+      "threshold": 0.4,
+      "val_sos_recall": 0.9386792452830188,
+      "test_sos_recall": 0.9641255605381166,
+      "test_sos_precision": 0.8333333333333334,
+      "test_sos_f1": 0.893970893970894,
+      "test_false_trigger": 0.036720751494449186,
+      "mendeley_normal_trigger": 0.08359277708592777
+    },
+    {
+      "threshold": 0.45,
+      "val_sos_recall": 0.9339622641509434,
+      "test_sos_recall": 0.9506726457399103,
+      "test_sos_precision": 0.8514056224899599,
+      "test_sos_f1": 0.8983050847457628,
+      "test_false_trigger": 0.03159692570452605,
+      "mendeley_normal_trigger": 0.06211083437110834
+    },
+    {
+      "threshold": 0.5,
+      "val_sos_recall": 0.9198113207547169,
+      "test_sos_recall": 0.9461883408071748,
+      "test_sos_precision": 0.8647540983606558,
+      "test_sos_f1": 0.9036402569593148,
+      "test_false_trigger": 0.028181041844577284,
+      "mendeley_normal_trigger": 0.044987546699875466
+    },
+    {
+      "threshold": 0.55,
+      "val_sos_recall": 0.910377358490566,
+      "test_sos_recall": 0.9417040358744395,
+      "test_sos_precision": 0.8823529411764706,
+      "test_sos_f1": 0.911062906724512,
+      "test_false_trigger": 0.02391118701964133,
+      "mendeley_normal_trigger": 0.031288916562889166
+    },
+    {
+      "threshold": 0.6,
+      "val_sos_recall": 0.8962264150943396,
+      "test_sos_recall": 0.9282511210762332,
+      "test_sos_precision": 0.8961038961038961,
+      "test_sos_f1": 0.9118942731277533,
+      "test_false_trigger": 0.02049530315969257,
+      "mendeley_normal_trigger": 0.02163760896637609
+    },
+    {
+      "threshold": 0.65,
+      "val_sos_recall": 0.8726415094339622,
+      "test_sos_recall": 0.9237668161434978,
+      "test_sos_precision": 0.9237668161434978,
+      "test_sos_f1": 0.9237668161434978,
+      "test_false_trigger": 0.014517506404782237,
+      "mendeley_normal_trigger": 0.012608966376089664
+    },
+    {
+      "threshold": 0.7,
+      "val_sos_recall": 0.8537735849056604,
+      "test_sos_recall": 0.9147982062780269,
+      "test_sos_precision": 0.9315068493150684,
+      "test_sos_f1": 0.9230769230769231,
+      "test_false_trigger": 0.012809564474807857,
+      "mendeley_normal_trigger": 0.007938978829389789
+    },
+    {
+      "threshold": 0.75,
+      "val_sos_recall": 0.8349056603773585,
+      "test_sos_recall": 0.874439461883408,
+      "test_sos_precision": 0.9512195121951219,
+      "test_sos_f1": 0.9112149532710281,
+      "test_false_trigger": 0.008539709649871904,
+      "mendeley_normal_trigger": 0.005136986301369863
+    },
+    {
+      "threshold": 0.8,
+      "val_sos_recall": 0.75,
+      "test_sos_recall": 0.8116591928251121,
+      "test_sos_precision": 0.9627659574468085,
+      "test_sos_f1": 0.8807785888077859,
+      "test_false_trigger": 0.005977796754910333,
+      "mendeley_normal_trigger": 0.004047322540473225
+    },
+    {
+      "threshold": 0.85,
+      "val_sos_recall": 0.6273584905660378,
+      "test_sos_recall": 0.547085201793722,
+      "test_sos_precision": 0.9838709677419355,
+      "test_sos_f1": 0.7031700288184438,
+      "test_false_trigger": 0.0017079419299743809,
+      "mendeley_normal_trigger": 0.0020236612702366126
+    },
+    {
+      "threshold": 0.9,
+      "val_sos_recall": 0.03773584905660377,
+      "test_sos_recall": 0.09865470852017937,
+      "test_sos_precision": 1.0,
+      "test_sos_f1": 0.17959183673469387,
+      "test_false_trigger": 0.0,
+      "mendeley_normal_trigger": 0.00015566625155666251
+    },
+    {
+      "threshold": 0.95,
+      "val_sos_recall": 0.0,
+      "test_sos_recall": 0.0,
+      "test_sos_precision": 0.0,
+      "test_sos_f1": 0.0,
+      "test_false_trigger": 0.0,
+      "mendeley_normal_trigger": 0.0
+    }
+  ],
+  "recommended_threshold": 0.55,
+  "streams": [
+    {
+      "crash_events": 50,
+      "crash_detected": 50,
+      "tire_events": 50,
+      "tire_triggered_sos": 4,
+      "false_alarms": 0,
+      "hours": 0.2602780902777778,
+      "crash_detection_rate": 1.0,
+      "false_alarms_per_hour": 0.0,
+      "median_delay_s": 1.111791383219952,
+      "threshold": 0.55
+    }
+  ],
+  "mendeley": [
+    {
+      "Mendeley class": "danger_child",
+      "clips": 6488,
+      "SOS triggered @ 0.55": 0.1557,
+      "predicted scream": 0.235,
+      "predicted crash": 0.0037
+    },
+    {
+      "Mendeley class": "danger_women",
+      "clips": 6427,
+      "SOS triggered @ 0.55": 0.2107,
+      "predicted scream": 0.2886,
+      "predicted crash": 0.0607
+    },
+    {
+      "Mendeley class": "normal",
+      "clips": 6424,
+      "SOS triggered @ 0.55": 0.0313,
+      "predicted scream": 0.03,
+      "predicted crash": 0.0509
+    }
+  ]
+}

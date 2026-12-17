@@ -1,0 +1,83 @@
+# Haven SOS sound model: every setting in one place.
+# Change a value here, re-run training, and compare the new run's metrics with the old one
+# (each run saves a copy of the config it used in runs/<run>/config.yaml).
+# Values marked "tunable" are searched by tune.py; after tuning they read "tuned"; the search ranges are under `tuning:`.
+
+data:
+  sample_rate: 32000        # Hz. EfficientAT was pretrained on 32 kHz audio; everything is resampled to this.
+  window_s: 4.0             # Length of audio the model sees at once (s); live use slides this window.
+                            # Not lower than 3.5: the AudioSet-pretrained model was trained on 10 s clips and its
+                            # outputs collapse on windows under ~3 s (measured: 2 s -> every class ~1.0, 3.5 s+ -> correct).
+                            # 4 s still holds whole events (most are 1-2.5 s) plus context around them.
+  eval_hop_s: 0.5           # Step between windows when scoring a long clip or stream (s). Smaller = finer, slower.
+  classes: [background, crash, scream, siren, tire_skid]
+  sos_classes: [crash, scream]   # Classes whose detection triggers SOS.
+  n_folds: 4                # Group-aware folds (MIVIA keeps its official A-D folds).
+  test_fold: 3              # Held-out fold for the final test (MIVIA fold D + matching groups of the others).
+  val_fold: 2               # Fold used for early stopping and tuning.
+  include_laion_synthetic: false  # LAION's AI-generated screams. Off: they may not sound like real screams.
+  scream_audit_min_prob: 0.02     # Scream clips whose AudioSet "scream/shout/yell" prob is below this are dropped
+                                  # (clear mislabels). See reports/eda/scream_audit.csv.
+  scream_audit_datasets: [asvp, laion]   # Audit applies to these only. NINA's 7 screams are hand-labelled in-car
+                                         # clips the AudioSet model struggles with, so they are kept.
+  seed: 42
+
+model:
+  name: mn10_as             # EfficientAT MobileNetV3, width 1.0, AudioSet-pretrained (about 4.9M params).
+  pretrained: pretrained/mn10_as_mAP_471.pt
+  n_mels: 128               # Mel bands in the spectrogram (must match the pretrained model).
+  head_dropout: 0.408         # tuned. Dropout before the final layer; higher = more regularisation, less overfitting.
+
+train:
+  device: cuda
+  precision: bf16           # Mixed precision on the GPU: about 2x faster, same accuracy.
+  epochs: 18                # Passes over `samples_per_epoch` windows. Same as tuning.epochs: the learning-rate
+                            # schedule (warm-up + cosine to 0) stretches over this many epochs, and the tuned values
+                            # were found with 18. With 40 the rate stays high too long (val 0.928 vs 0.940).
+  samples_per_epoch: 6000   # Class-balanced windows drawn per epoch (each class equally often).
+  batch_size: 128            # tuned. Windows per gradient step.
+  lr: 0.000709                # tuned. AdamW learning rate: step size of each update. Too high = unstable, too low = slow.
+  weight_decay: 1.24e-05      # tuned. Pulls weights toward zero; regularisation against overfitting.
+  warmup_epochs: 2          # Learning rate ramps up over these epochs, then follows a cosine decay to 0.
+  label_smoothing: 0.12      # tuned. Softens one-hot targets (e.g. 0.9 / 0.025...): less over-confident predictions.
+  early_stop_patience: 8    # Stop if the validation score has not improved for this many epochs.
+  num_workers: 0            # Audio is cached on the GPU, so no loader workers are needed.
+
+augment:                    # Applied on the GPU to training windows only.
+  bg_mix_prob: 0.671          # tuned. Chance an event window is mixed into a random background window (both datasets):
+                            # teaches the model events in many acoustic settings, including MIVIA <-> NINA.
+  snr_db_min: 5.159           # tuned. Event-to-background loudness range (dB) for that mixing.
+  snr_db_max: 29.264          # tuned. Lower = event buried in noise (harder, like a scream far away).
+  zero_pad_prob: 0.15       # Chance a short event is zero-padded instead of mixed (how short test clips are scored).
+  gain_db: 8.0             # Random overall volume change of +/- this many dB (mics and distances differ).
+  lowpass_prob: 0.25        # Chance of a muffling low-pass filter (phone in a bag or pocket, laptop in another room).
+  lowpass_hz_min: 1500.0
+  lowpass_hz_max: 6000.0
+  mixup_prob: 0.148           # tuned. Chance a batch uses mixup: two windows blended, labels blended in proportion.
+  mixup_alpha: 0.46          # tuned. Beta(alpha, alpha) blend weights; higher = more even blends.
+  freq_mask: 28             # tuned. SpecAugment: max mel bands hidden in one block.
+  time_mask: 2             # tuned. SpecAugment: max time frames (10 ms each) hidden in one block.
+
+sos:
+  threshold: 0.55           # Window triggers if P(crash) or P(scream) >= this. Chosen on the validation fold for the
+                            # final ensemble: highest value that still catches >= 90% of validation crashes/screams.
+                            # Higher = fewer false alarms, more misses (see runs/final_model/evaluation).
+  consecutive: 2            # Live use: this many of the last `consecutive + 1` windows must trigger before SOS.
+
+tuning:                     # Random/TPE search used by tune.py (short runs on the validation fold).
+  trials: 24
+  epochs: 18
+  objective: val_score      # 0.5 * macro F1 over the 5 classes + 0.5 * SOS F1 (crash/scream vs the rest).
+  space:
+    lr: [1.0e-4, 2.0e-3, log]
+    weight_decay: [1.0e-5, 5.0e-2, log]
+    batch_size: [48, 64, 96, 128]
+    label_smoothing: [0.0, 0.2]
+    head_dropout: [0.0, 0.5]
+    bg_mix_prob: [0.3, 0.9]
+    snr_db_min: [-5.0, 10.0]
+    snr_db_max: [12.0, 30.0]
+    mixup_prob: [0.0, 0.8]
+    mixup_alpha: [0.1, 1.0]
+    freq_mask: [0, 48]
+    time_mask: [0, 80]
