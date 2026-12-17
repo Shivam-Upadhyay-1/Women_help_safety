@@ -1,0 +1,70 @@
+{
+  "run": "final_model",
+  "threshold": 0.55,
+  "esc50": {
+    "clips": 2000,
+    "accuracy_siren_vs_background": 0.8555,
+    "siren_recall": 0.25,
+    "siren_precision": 0.20833333333333334,
+    "sos_false_trigger_rate": 0.102,
+    "worst_categories": [
+      {
+        "category": "rooster",
+        "clips": 40,
+        "sos_rate": 0.825,
+        "top_pred": "scream"
+      },
+      {
+        "category": "glass_breaking",
+        "clips": 40,
+        "sos_rate": 0.675,
+        "top_pred": "background"
+      },
+      {
+        "category": "cat",
+        "clips": 40,
+        "sos_rate": 0.55,
+        "top_pred": "scream"
+      },
+      {
+        "category": "thunderstorm",
+        "clips": 40,
+        "sos_rate": 0.425,
+        "top_pred": "background"
+      },
+      {
+        "category": "crying_baby",
+        "clips": 40,
+        "sos_rate": 0.425,
+        "top_pred": "background"
+      },
+      {
+        "category": "fireworks",
+        "clips": 40,
+        "sos_rate": 0.325,
+        "top_pred": "background"
+      },
+      {
+        "category": "sheep",
+        "clips": 40,
+        "sos_rate": 0.3,
+        "top_pred": "background"
+      },
+      {
+        "category": "sea_waves",
+        "clips": 40,
+        "sos_rate": 0.25,
+        "top_pred": "background"
+      }
+    ]
+  },
+  "screaming_dynamicsuperb": {
+    "accuracy": 0.675,
+    "precision": 0.6666666666666666,
+    "recall": 0.7,
+    "f1": 0.6829268292682926,
+    "positives": 20,
+    "negatives": 20,
+    "false_positive_rate": 0.35
+  }
+}

@@ -219,6 +219,27 @@ source datasets (each class still comes mostly from one dataset in every fold); 
 **Per dataset:** MIVIA 99.1% accuracy (all 50 crashes caught), ASVP 96.9% (92.7% of screams), NINA 98.3% but only 2
 SOS clips in its test fold (1 caught), so in-car SOS detection is not yet demonstrated.
 
+## External test: datasets the model has never seen
+
+[`src/external_test.py`](../sos_audio_model/src/external_test.py) scores the final model, unchanged (threshold 0.55,
+same window scoring), on outside datasets. Full report:
+[`reports/EXTERNAL_TEST.md`](../sos_audio_model/reports/EXTERNAL_TEST.md). The audio is downloaded to
+`External-Test-Datasets/` (git-ignored).
+
+| Unseen dataset | Measure | Result | Own test fold |
+|---|---|---|---|
+| ESC-50 (2,000 Freesound clips, 50 everyday categories) | Siren vs background accuracy | **85.5%** | 97.3% accuracy |
+| | Sirens recognised (40) | **25%** | 100% |
+| | False SOS on clips without crash/scream | **10.2%** | 2.4% |
+| Dynamic-SUPERB screaming set (40 clips) | Scream vs not accuracy | **67.5%** (recall 70%, false positives 35%) | 93% of screams caught |
+| FSD50K evaluation set (123 screams, 55 sirens, ~10k everyday clips) | | pending (download in progress) | |
+
+**What this shows:** the model generalises much worse than the internal folds suggested. Sirens are learned from only
+9 NINA videos, so most ESC-50 sirens are called background. Sounds absent from training trigger false SOS: roosters
+(83%) and cats (55%) as screams; glass breaking (68%), thunderstorms (43%) and fireworks (33%); crying babies (43%).
+The fix is more varied training data (sirens, animals, impacts, everyday sound, unacted screams), keeping some
+outside sets for testing only.
+
 ## Live microphone test
 
 [`src/live_mic.py`](../sos_audio_model/src/live_mic.py) runs the final model on live microphone input in the
@@ -232,6 +253,8 @@ and none for its 4 tire skids; on a test-fold ASVP scream it raised SOS 1.5 s af
 
 ## Limitations
 
+- **Weak on unseen datasets** (see External test): 25% of ESC-50 sirens recognised, 10.2% false SOS on everyday
+  ESC-50 sounds, 67.5% on a small outside scream set. The internal test numbers are optimistic.
 - **Crashes come almost only from MIVIA** (200 of 210); NINA has 10 in-car crashes from 2 videos. Crash detection
   on in-car or phone audio is less proven than on roadside audio.
 - **Screams are mostly acted** (ASVP-ESD); real screams in the street will sound different.
