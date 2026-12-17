@@ -2,6 +2,7 @@
 import h3
 import httpx
 
+from ..areas import area_or_default
 from ..geo import cell_center, crowd_cell
 from ..settings import GEOCODER_URL, SETTINGS
 from ..usage import CapReached, take
@@ -80,7 +81,7 @@ def search_remote(conn, q: str, near: tuple[float, float], s: dict = SETTINGS) -
     out = []
     try:
         take(conn, "geocode", s)
-        w, so, e, n = s["city"]["bbox"]
+        w, so, e, n = area_or_default(near, s)["bbox"]      # addresses in the area the person is in
         r = _geocoder_client().get(GEOCODER_URL, params={"q": q, "limit": 6, "lat": near[1], "lon": near[0],
                                                          "bbox": f"{w},{so},{e},{n}"},
                                    timeout=s["timeouts_ms"]["geocode"] / 1000)

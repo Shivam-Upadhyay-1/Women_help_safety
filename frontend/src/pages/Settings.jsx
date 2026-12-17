@@ -31,7 +31,7 @@ function Account({ requireSignIn, toast }) {
       <div className="set-row"><div><div className="set-title">Signed in as</div><div className="muted small">{u.email}</div></div></div>
       <div className="set-row">
         <div><div className="set-title">Name shown to your contacts</div></div>
-        <div className="set-control inline"><input className="inline-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+        <div className="set-control inline"><input className="inline-input" aria-label="Name shown to your contacts" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
           <button className="btn btn-ghost" onClick={saveName}>Save</button></div>
       </div>
       <div className="set-row">
@@ -80,7 +80,7 @@ export default function Settings({ requireSignIn, toast }) {
 
   return (
     <div className="page">
-      <PageHead eyebrow="Settings / 008 // Detection and alerts" hl="Tune" title="how Haven acts" sub="Choose what Haven listens for and how quickly it responds." />
+      <PageHead eyebrow="Settings // Detection and alerts" hl="Tune" title="how Haven acts" sub="Choose what Haven listens for and how quickly it responds." />
 
       <div className="settings">
         <Account requireSignIn={requireSignIn} toast={toast} />

@@ -1,7 +1,7 @@
 """Weekly OSM refresh (task 1.4).
 
-1. Download the state extract to a temporary file.
-2. Cut out the launch city.
+1. Download each area's state extract (config/map_settings.json -> areas) to a temporary folder.
+2. Cut out each area and merge them into one file.
 3. Load it into the database (load_osm.py checks it and swaps only if it passes).
 4. Build a new GraphHopper graph in data/gh-graph-next. Restart GraphHopper
    with  python scripts/run_graphhopper.py --next  to switch to it.
@@ -27,26 +27,37 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parents[1]))
 from scripts.clip_city import main as clip  # noqa: E402
 from scripts.load_osm import load  # noqa: E402
+from scripts.merge_osm import merge  # noqa: E402
+from app.settings import SETTINGS  # noqa: E402
 from app.settings import DATABASE_URL  # noqa: E402
 
-SOURCE = os.getenv("OSM_SOURCE_URL", "https://download.openstreetmap.fr/extracts/asia/india/karnataka-latest.osm.pbf")
-CITY_FILE = ROOT / "data" / "osm" / "bengaluru.osm.pbf"
+AREAS_FILE = ROOT / "data" / "osm" / "haven_areas.osm.pbf"
+
+
+def download(url: str, dst: Path) -> None:
+    print("downloading", url)
+    with httpx.stream("GET", url, follow_redirects=True, timeout=1800) as r:
+        r.raise_for_status()
+        with open(dst, "wb") as f:
+            for chunk in r.iter_bytes(1 << 20):
+                f.write(chunk)
 
 
 def main() -> None:
     work = Path(tempfile.mkdtemp(prefix="haven-osm-"))
     try:
-        src = work / "source.osm.pbf"
-        print("downloading", SOURCE)
-        with httpx.stream("GET", SOURCE, follow_redirects=True, timeout=600) as r:
-            r.raise_for_status()
-            with open(src, "wb") as f:
-                for chunk in r.iter_bytes(1 << 20):
-                    f.write(chunk)
-        city = work / "city.osm.pbf"
-        clip(str(src), str(city))
-        load(str(city), DATABASE_URL)            # exits without swapping if checks fail
-        shutil.copy2(city, CITY_FILE)
+        clipped = []
+        for area in SETTINGS["areas"]:                         # each area: download its extract, keep only its box
+            src = work / f"{area['key']}-source.osm.pbf"
+            download(area["source"], src)
+            out = work / f"{area['key']}.osm.pbf"
+            clip(str(src), str(out), area["bbox"])
+            src.unlink()
+            clipped.append(str(out))
+        merged = work / "haven_areas.osm.pbf"
+        merge(str(merged), clipped)
+        load(str(merged), DATABASE_URL)          # exits without swapping if checks fail
+        shutil.copy2(merged, AREAS_FILE)
         jar = os.getenv("GRAPHHOPPER_JAR", "E:/tools/downloads/graphhopper-web-11.1.jar")
         next_dir = ROOT / "data" / "gh-graph-next"
         shutil.rmtree(next_dir, ignore_errors=True)
@@ -54,7 +65,7 @@ def main() -> None:
             "graph.location: data/gh-graph", "graph.location: data/gh-graph-next")
         cfg_path = work / "config-next.yml"
         cfg_path.write_text(cfg, encoding="utf-8")
-        rc = subprocess.call(["java", "-Xmx1g", "-jar", jar, "import", str(cfg_path)], cwd=ROOT)
+        rc = subprocess.call(["java", f"-Xmx{os.getenv('GRAPHHOPPER_HEAP', '1536m')}", "-jar", jar, "import", str(cfg_path)], cwd=ROOT)
         if rc != 0:
             shutil.rmtree(next_dir, ignore_errors=True)
             sys.exit("GraphHopper import failed; live graph kept.")

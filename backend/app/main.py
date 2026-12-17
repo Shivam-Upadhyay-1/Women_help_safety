@@ -14,12 +14,15 @@ from fastapi.responses import ORJSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import db, gateway, tiles
+from .areas import area_or_default, public as areas_public
 from . import settings as S
 from .geo import bearing, haversine, is_night, offset_point
 from .providers.base import ProviderError
 from .providers.graphhopper import GraphHopperProvider
 from .realtime import hub
 from .scoring.point import LEVEL_WORDS, WHITE
+from .companion import service as companion
+from .companion import store as companion_store
 from .services import accounts, alerts, crowd, escape, misc, places, reports, routes, sharing
 from .settings import SETTINGS
 from .usage import CapReached
@@ -27,6 +30,23 @@ from .usage import today as usage_today
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("haven")
+
+
+class _HideTokens(logging.Filter):
+    """Uvicorn logs WebSocket requests with their query string (even with the access log off); the session
+    and gateway keys travel there, so they are replaced before any line is written."""
+    _pat = __import__("re").compile(r"(token=)[^&\s\"']+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.args:
+            record.args = tuple(self._pat.sub(r"\1[hidden]", a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = self._pat.sub(r"\1[hidden]", record.msg)
+        return True
+
+
+for _name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+    logging.getLogger(_name).addFilter(_HideTokens())
 
 
 @contextmanager
@@ -59,6 +79,7 @@ def _background_once(tick: int):
         for uid, msg in misc.watches_cleared(c):
             hub.push(uid, msg)
         sharing.housekeeping(c)
+        companion.cleanup(c)
         for owner, viewers in sharing.end_expired(c):
             for v in viewers:
                 hub.push(v, {"type": "share_ended", "owner": owner})
@@ -71,6 +92,16 @@ def _background_once(tick: int):
             escape.prewarm(c, cell_center(r["cell"]))
 
 
+def _companion_warmup():
+    """Load the embedder and any new or changed safety guidance, without delaying start-up."""
+    try:
+        with db.connection() as c:
+            r = companion_store.sync_guidance(c)
+        log.info("companion guidance: %s", r)
+    except Exception as e:
+        log.error("companion warm-up failed: %s", e.__class__.__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     hub.loop = asyncio.get_running_loop()
@@ -78,7 +109,8 @@ async def lifespan(app: FastAPI):
         db.init_pool()
     except Exception as e:
         log.error("database not available at start: %s", e.__class__.__name__)
-    tasks = [asyncio.create_task(background_loop()), asyncio.create_task(gateway.dispatcher())]
+    tasks = [asyncio.create_task(background_loop()), asyncio.create_task(gateway.dispatcher()),
+             asyncio.create_task(asyncio.to_thread(_companion_warmup))]
     if S.GATEWAY_BEACON:
         tasks.append(asyncio.create_task(gateway.beacon()))
     yield
@@ -95,7 +127,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 
 # ---------------------------------------------------------------- timing log + rate limits (10.1, 11.2)
 _hits: dict[tuple[str, str], deque] = defaultdict(deque)
-LIMITS = {"/v1/auth/code": (5, 600), "/v1/auth/verify": (10, 600), "/v1/reports": (30, 600), "/v1/sos": (5, 600)}
+LIMITS = {"/v1/auth/code": (5, 600), "/v1/auth/verify": (10, 600), "/v1/reports": (30, 600), "/v1/sos": (5, 600),
+          "/v1/companion/message": (60, 600)}
 
 
 @app.middleware("http")
@@ -368,7 +401,8 @@ async def tile_sprite(name: str):
 @app.get("/v1/config")
 def config():
     c = SETTINGS["city"]
-    return {"city": c["name"], "bbox": c["bbox"], "center": c["center"], "levels": SETTINGS["levels"],
+    return {"city": c["name"], "bbox": c["bbox"], "center": c["center"], "areas": areas_public(),
+            "levels": SETTINGS["levels"],
             "level_words": LEVEL_WORDS, "off_route_warn_m": SETTINGS["off_route_warn_m"],
             "recheck_seconds": SETTINGS["crowd_route"]["recheck_seconds"], "sharing": SETTINGS["sharing"],
             "offline_venue_radius_m": SETTINGS["offline_venue_radius_m"], "night": is_night(),
@@ -521,6 +555,13 @@ def auth_verify(req: VerifyReq):
     return {"token": token, "user": user}
 
 
+@app.post("/v1/auth/session")
+def auth_new_session(user: dict = Depends(require_user)):
+    """A separate session for this user (one per browser tab), so signing out in one tab ends only that tab."""
+    with db.connection() as c:
+        return {"token": accounts.new_session(c, user["id"]), "user": accounts.public_user(user)}
+
+
 @app.post("/v1/auth/signout")
 def auth_signout(authorization: str | None = Header(default=None)):
     token = _token(authorization)
@@ -656,7 +697,12 @@ def report(req: ReportReq, user: dict = Depends(require_user)):
 @app.post("/v1/trips")
 def trip_start(req: TripReq, user: dict = Depends(require_user)):
     with db.connection() as c:
-        return {"id": reports.start_trip(c, user, req.mode, req.coords, req.destination)}
+        trip_id = reports.start_trip(c, user, req.mode, req.coords, req.destination)
+        # During an SOS, the people following you see the route you just started.
+        c.execute("""UPDATE shares s SET trip_id = t.id, route = t.route, dest_name = t.dest_name, destination = t.destination
+                     FROM trips t WHERE t.id = %s AND s.owner_id = %s AND s.kind = 'sos' AND s.stopped_at IS NULL""",
+                  (trip_id, user["id"]))
+        return {"id": trip_id}
 
 
 @app.post("/v1/trips/{trip_id}/track")
@@ -816,6 +862,69 @@ def sos_end(sos_id: int, user: dict = Depends(require_user)):
     for v in viewers:
         hub.push(v, {"type": "share_ended", "owner": user["id"], "kind": "sos"})
     return out
+
+
+@app.post("/v1/sos/{sos_id}/calls")
+def sos_calls(sos_id: int, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        out = alerts.queue_calls(c, user, sos_id)
+    if out.get("error") and out["error"].startswith("No active"):
+        raise HTTPException(404, out["error"])
+    hub.push(user["id"], {"type": "sos_update", "sos_id": sos_id})
+    return out
+
+
+# ---------------------------------------------------------------- companion (chatbot)
+class CompanionReq(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    accuracy: float | None = Field(default=None, ge=0, le=100000)
+    mode: str | None = Field(default=None, pattern="^(normal|sos)$")
+
+
+class CompanionCheckinReq(BaseModel):
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    accuracy: float | None = Field(default=None, ge=0, le=100000)
+
+
+@app.post("/v1/companion/message")
+def companion_message(req: CompanionReq, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return companion.respond(c, user, req.text, req.lon, req.lat, req.accuracy, req.mode)
+
+
+@app.post("/v1/companion/checkin")
+def companion_checkin(req: CompanionCheckinReq, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return companion.checkin(c, user, req.lon, req.lat, req.accuracy)
+
+
+@app.get("/v1/companion/history")
+def companion_history(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return {"messages": companion.history(c, user["id"]), "keep_days": SETTINGS["companion"]["keep_messages_days"]}
+
+
+@app.delete("/v1/companion/history")
+def companion_history_clear(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return {"deleted": companion.clear(c, user["id"])}
+
+
+@app.get("/v1/companion/notes")
+def companion_notes(user: dict = Depends(require_user)):
+    with db.connection() as c:
+        return {"notes": companion_store.list_notes(c, user["id"])}
+
+
+@app.delete("/v1/companion/notes/{note_id}")
+def companion_note_delete(note_id: int, user: dict = Depends(require_user)):
+    with db.connection() as c:
+        if not companion_store.delete_note(c, user["id"], note_id):
+            raise HTTPException(404, "Not found")
+    return {"deleted": True}
 
 
 # ---------------------------------------------------------------- gateway phone (SMS and calls)

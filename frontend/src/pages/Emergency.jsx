@@ -1,21 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { Badge, Card, Corners, Cta, PageHead, PixelShield } from '../components/ui.jsx'
+import ChatPanel from '../components/ChatPanel.jsx'
 import { get, onLive } from '../lib/api.js'
 
 const STEPS = [
   { title: 'Alert started', detail: 'SOS button pressed' },
-  { title: 'Checking in with you', detail: 'Asked “Are you okay?” — no clear answer in 10 s' },
+  { title: 'Checking in with you', detail: 'Haven asks “Are you safe right now?” and offers places to wait' },
   { title: 'Trusted circle notified', detail: 'Email, and SMS and a call to contacts with a phone number' },
   { title: 'Live location shared', detail: 'Updating every 10 s until you end the alert' },
-  { title: 'Companion on the line', detail: 'Haven keeps talking to you and recording audio' },
-]
-
-const TRANSCRIPT = [
-  { from: 'ai', text: 'I’ve sent an alert. Are you okay? You can just say yes or no.' },
-  { from: 'me', text: '(no clear response)' },
-  { from: 'ai', text: 'Priya and your mother have your location. Keep walking towards the park gate if you can, it’s 3 minutes ahead.' },
-  { from: 'ai', text: 'You’re doing well. Can you tell me what you see around you?' },
+  { title: 'Companion on the line', detail: 'Haven keeps talking with you: short next steps, places, calls' },
 ]
 
 const TRIGGERS = [
@@ -92,14 +86,16 @@ function ToldList({ live }) {
   )
 }
 
-export default function Emergency({ sos, requestSos, cancelSos, ending, go, stepCount, sosResult, lastSosId, myShare }) {
+export default function Emergency({ sos, requestSos, cancelSos, ending, go, stepCount, sosResult, lastSosId, myShare, toast }) {
+  const [answer, setAnswer] = useState(null)
+  useEffect(() => { if (sos.status !== 'active') setAnswer(null) }, [sos.status])
   const sosId = sos.sosId || sosResult?.sos_id || null
   const live = useSosStatus(sos.status === 'active' ? sosId : lastSosId)
   if (sos.status !== 'active') {
     return (
       <div className="page">
         <PageHead
-          eyebrow="Emergency / 004 // Standby"
+          eyebrow="Emergency // Standby"
           hl="No alert"
           title="is active"
           sub="This is what starts an alert, and what Haven does once one is running."
@@ -156,7 +152,6 @@ export default function Emergency({ sos, requestSos, cancelSos, ending, go, step
   const elapsed = Math.floor((Date.now() - sos.startedAt) / 1000)
   const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
   const counts = countsLine(sosResult)
-  const lines = TRANSCRIPT.slice(0, Math.min(TRANSCRIPT.length, sos.step + 1))
 
   return (
     <div className="page">
@@ -198,7 +193,9 @@ export default function Emergency({ sos, requestSos, cancelSos, ending, go, step
                     <span className="step-n">{state === 'done' ? <Icon name="check" size={14} strokeWidth={2.25} /> : i + 1}</span>
                     <div>
                       <div className="tl-title">{s.title}</div>
-                      <div className="tl-detail">{state === 'todo' ? 'Waiting' : i === 2 && counts ? counts : s.detail}</div>
+                      <div className="tl-detail">{state === 'todo' ? 'Waiting'
+                        : i === 1 ? (answer ? `You answered: “${answer.slice(0, 60)}”` : 'Asked “Are you safe right now?” — waiting for your answer')
+                        : i === 2 && counts ? counts : s.detail}</div>
                     </div>
                     {state === 'now' && i < stepCount - 1 && <span className="muted small">In progress</span>}
                   </li>
@@ -207,15 +204,8 @@ export default function Emergency({ sos, requestSos, cancelSos, ending, go, step
             </ol>
           </Card>
 
-          <Card title="Conversation" action={<span className="muted small inline" style={{ gap: 6 }}><Icon name="mic" size={14} />REC</span>}>
-            <div className="transcript">
-              {lines.map((l, i) => (
-                <div key={i} className={`t-line ${l.from}`}>
-                  <span className="t-who">{l.from === 'ai' ? 'Haven' : 'You'}</span>
-                  <p>{l.text}</p>
-                </div>
-              ))}
-            </div>
+          <Card title="Talk to Haven" action={<span className="muted small">Short answers, next steps first</span>} pad={false}>
+            <ChatPanel sosMode compact go={go} requestSos={requestSos} cancelSos={cancelSos} toast={toast} onUserMessage={setAnswer} />
           </Card>
         </div>
 

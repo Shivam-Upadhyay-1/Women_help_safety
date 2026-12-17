@@ -6,10 +6,7 @@ export function Card({ title, index, action, children, className = '', pad = tru
       {(title || action || index) && (
         <header className="card-head">
           {title && <h2>{title}</h2>}
-          <div className="card-head-right">
-            {action}
-            {index && <span className="idx">[{index}]</span>}
-          </div>
+          <div className="card-head-right">{action}</div>
         </header>
       )}
       <div className={pad ? 'card-body' : ''}>{children}</div>

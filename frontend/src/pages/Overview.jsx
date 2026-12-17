@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon.jsx'
 import { Badge, Card, Corners, Cta, Eyebrow, PixelShield } from '../components/ui.jsx'
-import { activity, contacts, user } from '../data.js'
+import { activity, contacts } from '../data.js'
 
 const KIND_ICON = { crowd: 'crowd', checkin: 'check', sound: 'sound', share: 'share', voice: 'mic', route: 'nav', sos: 'alert' }
 
 function Stat({ n, label, value, unit, glyph, caption, variant = '' }) {
   return (
     <div className={`stat ${variant}`}>
-      <div className="stat-top"><span>{label}</span><span>[{n}]</span></div>
+      <div className="stat-top"><span>{label}</span></div>
       <div className="stat-value">
         {value}
         {unit && <span className="stat-unit">{unit}</span>}
@@ -31,28 +31,28 @@ export default function Overview({ go, sos, cancelSos }) {
         <div className="hero-left">
           {alert ? (
             <div>
-              <Eyebrow>Emergency / {user.area} // Alert active</Eyebrow>
+              <Eyebrow>Emergency // Alert active</Eyebrow>
               <h1>
                 <span className="px">Help</span><br />
-                is on the way,<br />
-                {user.first}
+                is being<br />
+                arranged
               </h1>
               <p>
-                Priya, Lakshmi and the Ward 12 police helpdesk have your live location. Stay where people can see
-                you and head for Lakeside Park east gate if you can.
+                Your trusted circle is being told where you are. Stay where people can see you. The Emergency page
+                shows who has been reached and the nearest places to wait.
               </p>
             </div>
           ) : (
             <div>
-              <Eyebrow>Overview / {user.area} // Live</Eyebrow>
+              <Eyebrow>Haven // Personal safety for women</Eyebrow>
               <h1>
-                <span className="px">Crowding</span><br />
-                detected near<br />
-                you, {user.first}
+                <span className="px">Safer</span> ways<br />
+                home, help<br />
+                in one tap
               </h1>
               <p>
-                Foot traffic on Market Rd is about 3× its usual level for 9 pm. The nearest open space is
-                Lakeside Park east gate, roughly 4 minutes on foot.
+                Haven finds the safer of your route options, shows staffed places to wait nearby, lets the people
+                you trust follow you live, and alerts them the moment you press SOS.
               </p>
             </div>
           )}
@@ -64,8 +64,8 @@ export default function Overview({ go, sos, cancelSos }) {
               </>
             ) : (
               <>
-                <Cta onClick={() => go('map')}>View safe spaces</Cta>
-                <Cta tone="dark" icon="share" onClick={() => go('map')}>Share my route</Cta>
+                <Cta onClick={() => go('map')}>Open Safe Map</Cta>
+                <Cta tone="dark" icon="chat" onClick={() => go('companion')}>Talk to Haven</Cta>
               </>
             )}
           </div>
@@ -76,7 +76,7 @@ export default function Overview({ go, sos, cancelSos }) {
           <div className="hero-cap">
             {alert
               ? <><span>■ Alert active</span><span>Location live // recording</span></>
-              : <><span>■ Protection active</span><span>4 sensors // on device</span></>}
+              : <><span>■ Haven</span><span>Routes // places // live sharing // SOS</span></>}
           </div>
         </div>
       </section>
@@ -105,7 +105,7 @@ export default function Overview({ go, sos, cancelSos }) {
         </Card>
 
         <div className="stack">
-          <Card title="Safety check-in" index="5">
+          <Card title="Safety check-in">
             <div className="checkin">
               <div className="checkin-time">
                 <div>

@@ -50,6 +50,8 @@ loadStyle().catch(() => {})
 
 const empty = { type: 'FeatureCollection', features: [] }
 const PERSON_COLORS = { share: '#5b8def', sos: '#e0473b' }
+// Pan limits: the area's box plus a margin; no limits when no box is given (the Live page shows any area).
+const limitsOf = (b) => (b ? [[b[0] - 0.15, b[1] - 0.15], [b[2] + 0.15, b[3] + 0.15]] : null)
 
 function dotEl(cls, label) {
   const el = document.createElement('div')
@@ -86,10 +88,9 @@ const MapView = forwardRef(function MapView(
     let disposed = false
     loadStyle().then((style) => {
       if (disposed || !box.current) return
-      const [w, s, e, n] = bounds
       const m = new maplibregl.Map({
         container: box.current, style, center, zoom: 13, attributionControl: false,
-        maxBounds: [[w - 0.15, s - 0.15], [e + 0.15, n + 0.15]], dragRotate: false, pitchWithRotate: false,
+        maxBounds: limitsOf(bounds), dragRotate: false, pitchWithRotate: false,
         fadeDuration: 0,
       })
       m.addControl(new maplibregl.AttributionControl({ compact: true,
@@ -157,6 +158,12 @@ const MapView = forwardRef(function MapView(
     return () => { disposed = true; map.current?.remove(); map.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The area can change (Bengaluru, Haryana …): keep the pan limits in step.
+  useEffect(() => {
+    if (!ready) return
+    map.current.setMaxBounds(limitsOf(bounds))
+  }, [ready, bounds?.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Routes
   useEffect(() => {

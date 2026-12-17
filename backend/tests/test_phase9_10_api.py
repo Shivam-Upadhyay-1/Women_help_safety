@@ -111,3 +111,13 @@ def test_database_down_routes_still_shown_as_white(conn, client, monkeypatch):
     monkeypatch.setattr(main.db, "connection", lambda: (_ for _ in ()).throw(psycopg.OperationalError("down")))
     out = client.get(f"/v1/routes/{rs['id']}/scores").json()
     assert all(s["level"] == "WHITE" for s in out["scores"]) and "unavailable" in out["note"]
+
+
+def test_a_new_session_per_tab_is_independent(conn, client):
+    _, token = make_user(conn, "tabs@example.test")
+    second = client.post("/v1/auth/session", headers=auth(token)).json()["token"]
+    assert second != token and client.get("/v1/me", headers=auth(second)).status_code == 200
+    client.post("/v1/auth/signout", headers=auth(second))
+    assert client.get("/v1/me", headers=auth(second)).status_code == 401
+    assert client.get("/v1/me", headers=auth(token)).status_code == 200      # the other tab stays signed in
+    assert client.post("/v1/auth/session").status_code == 401                # needs a valid session

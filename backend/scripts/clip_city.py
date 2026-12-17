@@ -7,8 +7,8 @@ small. Relations (multipolygons) are not kept: parks mapped as relations
 are lost; parks mapped as closed ways are kept.
 
 Usage:
-    python clip_city.py <source.osm.pbf> <out.osm.pbf>
-The bounding box comes from config/map_settings.json -> city.bbox.
+    python clip_city.py <source.osm.pbf> <out.osm.pbf> [area key]
+The bounding box comes from config/map_settings.json -> areas[key].bbox (default: city.bbox).
 """
 import sys
 import time
@@ -35,8 +35,8 @@ def relevant(tags, keys):
     return False
 
 
-def main(src: str, dst: str) -> None:
-    west, south, east, north = SETTINGS["city"]["bbox"]
+def main(src: str, dst: str, bbox: list[float] | None = None) -> None:
+    west, south, east, north = bbox or SETTINGS["city"]["bbox"]
     t0 = time.time()
 
     inside = osmium.IdTracker()
@@ -74,6 +74,9 @@ def main(src: str, dst: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    box = None
+    if len(sys.argv) == 4:
+        box = next(a["bbox"] for a in SETTINGS["areas"] if a["key"] == sys.argv[3])
+    main(sys.argv[1], sys.argv[2], box)

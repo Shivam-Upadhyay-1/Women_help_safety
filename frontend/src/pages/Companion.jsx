@@ -1,111 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
-import { Icon } from '../components/Icon.jsx'
-import { Badge, PageHead } from '../components/ui.jsx'
-import { chat } from '../data.js'
+import { useEffect, useState } from 'react'
+import ChatPanel from '../components/ChatPanel.jsx'
+import { Cta, PageHead } from '../components/ui.jsx'
+import { del, get, useAuth } from '../lib/api.js'
 
-const CANNED = [
-  {
-    me: { text: 'I’m nearly at the gate now.', emotion: 'Neutral', conf: 70 },
-    ai: 'Good. Once you’re there, stand near the guard post where it’s brightest. Do you want me to let Priya know you’ve arrived?',
-  },
-  {
-    me: { text: 'Yes. I feel better now, thank you.', emotion: 'Happy', conf: 61 },
-    ai: 'I’m glad. I’ve told Priya you’re safe. I’ll keep monitoring in the background — just say “Haven” if you need me.',
-  },
-]
+// Haven's companion: answers from Haven's safety guidance and what you asked it to remember,
+// switches to short, step-by-step answers when you may be in danger, and can act for you.
+export default function Companion({ go, sos, requestSos, cancelSos, toast, requireSignIn }) {
+  const auth = useAuth()
+  const [notes, setNotes] = useState([])
+  const loadNotes = () => auth.token && get('/v1/companion/notes').then((r) => setNotes(r.notes)).catch(() => {})
+  useEffect(() => { loadNotes() }, [auth.token]) // eslint-disable-line react-hooks/exhaustive-deps
 
-const EMOTION_TONE = { Fear: 'warn', Sad: 'neutral', Angry: 'danger', Neutral: 'neutral', Happy: 'ok' }
-const REC_SECONDS = 8
-
-export default function Companion() {
-  const [msgs, setMsgs] = useState(chat)
-  const [rec, setRec] = useState(0)
-  const [typing, setTyping] = useState(false)
-  const [draft, setDraft] = useState('')
-  const turn = useRef(0)
-  const end = useRef(null)
-
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' })
-  }, [msgs, typing])
-
-  useEffect(() => {
-    if (!rec) return
-    const id = setTimeout(() => {
-      if (rec === 1) {
-        const c = CANNED[turn.current % CANNED.length]
-        turn.current += 1
-        send({ from: 'me', ...c.me }, c.ai)
-      }
-      setRec((r) => r - 1)
-    }, 1000)
-    return () => clearTimeout(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rec])
-
-  function send(message, reply) {
-    setMsgs((m) => [...m, message])
-    setTyping(true)
-    setTimeout(() => {
-      setTyping(false)
-      setMsgs((m) => [...m, { from: 'ai', text: reply }])
-    }, 1400)
+  if (!auth.token) {
+    return (
+      <div className="page">
+        <PageHead eyebrow="Companion // Text" hl="Talk" title="to Haven" sub="Ask how to stay safe, or tell Haven what is happening." />
+        <div className="card pad-card"><p>Sign in to talk to Haven's companion.</p>
+          <div className="btn-row mt"><Cta onClick={() => requireSignIn('Sign in to talk to the companion.')}>Sign in</Cta></div></div>
+      </div>
+    )
   }
-
-  function submit(e) {
-    e.preventDefault()
-    if (!draft.trim()) return
-    send({ from: 'me', text: draft.trim(), emotion: 'Neutral', conf: 55 }, 'Thanks for telling me. I’m here with you. Would it help to share your location with someone right now?')
-    setDraft('')
+  async function clearChat() {
+    if (!window.confirm('Delete this conversation? Haven keeps it for 7 days at most anyway.')) return
+    await del('/v1/companion/history').catch(() => {})
+    window.dispatchEvent(new Event('haven:companion'))
   }
+  async function forget(id) { await del(`/v1/companion/notes/${id}`).catch(() => {}); loadNotes() }
 
   return (
     <div className="page page-chat">
-      <PageHead eyebrow="Companion / 005 // Voice or text" hl="Talk" title="to Haven" sub="Haven listens for how you're feeling and can act for you, like sharing your route or calling someone." />
-
-      <div className="chat">
-        <div className="chat-log">
-          {msgs.map((m, i) => (
-            <div key={i} className={`msg ${m.from}`}>
-              <div className="msg-who">{m.from === 'ai' ? '■ Haven' : 'You'}</div>
-              <div className="bubble">{m.text}</div>
-              {m.emotion && (
-                <div className="msg-meta">
-                  Sounded <Badge tone={EMOTION_TONE[m.emotion]}>{m.emotion}</Badge>
-                  <span className="muted">{m.conf}%</span>
-                </div>
-              )}
-            </div>
-          ))}
-          {typing && (
-            <div className="msg ai">
-              <div className="bubble typing"><span /><span /><span /></div>
-            </div>
-          )}
-          <div ref={end} />
-        </div>
-
-        <form className="composer" onSubmit={submit}>
-          <button
-            type="button"
-            className={`talk ${rec ? 'rec' : ''}`}
-            onClick={() => setRec((r) => (r ? 0 : REC_SECONDS))}
-            aria-label={rec ? 'Stop recording' : 'Hold to talk'}
-          >
-            <Icon name="mic" size={18} />
-            {rec ? `Listening ${String(rec).padStart(2, '0')}s` : 'Hold to talk'}
-          </button>
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Or type a message"
-            aria-label="Message"
-          />
-          <button className="btn btn-primary icon-btn" type="submit" aria-label="Send">
-            <Icon name="send" size={16} />
-          </button>
-        </form>
+      <PageHead eyebrow="Companion // Text" hl="Talk" title="to Haven"
+        sub="Ask how to stay safe, or tell Haven what is happening. It can suggest places, open a route, and offer to start an SOS or call your circle." />
+      <ChatPanel sosMode={sos.status === 'active'} go={go} requestSos={requestSos} cancelSos={cancelSos} toast={toast} />
+      <div className="companion-foot small muted">
+        <span>Advice comes from Haven's safety guidance (not yet checked by an expert). Conversations are kept 7 days.</span>
+        <button className="link-btn" onClick={clearChat}>Delete conversation</button>
       </div>
+      {notes.length > 0 && (
+        <div className="companion-notes">
+          <div className="panel-title"><h2>Things you asked Haven to remember</h2><span className="muted small">[{notes.length}]</span></div>
+          <ul>{notes.map((n) => <li key={n.id}><span>{n.text}</span><button className="link-btn danger" onClick={() => forget(n.id)}>Forget</button></li>)}</ul>
+        </div>
+      )}
     </div>
   )
 }
