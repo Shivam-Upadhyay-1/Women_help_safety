@@ -232,10 +232,17 @@ same window scoring), on outside datasets. Full report:
 | | Sirens recognised (40) | **25%** | 100% |
 | | False SOS on clips without crash/scream | **10.2%** | 2.4% |
 | Dynamic-SUPERB screaming set (40 clips) | Scream vs not accuracy | **67.5%** (recall 70%, false positives 35%) | 93% of screams caught |
-| FSD50K evaluation set (123 screams, 55 sirens, ~10k everyday clips) | | pending (download in progress) | |
+| FSD50K evaluation set (10,231 real-world Freesound clips) | Screams that raise SOS (123) | **87.8%** (81.3% classed scream) | 93% |
+| | Scream vs everyday accuracy | **92.3%**, but precision **14.4%** (F1 0.247) | 88% precision |
+| | False SOS on everyday sounds (8,372) | **7.7%** (speech 13.0%, music 5.8%) | 2.4% |
+| | Sirens recognised (55) | **9.1%** | 100% |
+| | Shouts/yells raising SOS (164, borderline) | 33.5% | |
+| | Impact sounds raising SOS (960, not car crashes) | 27.5% (23.6% classed crash) | |
 
-**What this shows:** the model generalises much worse than the internal folds suggested. Sirens are learned from only
-9 NINA videos, so most ESC-50 sirens are called background. Sounds absent from training trigger false SOS: roosters
+**What this shows:** the model generalises much worse than the internal folds suggested, except for catching
+screams. On real-world FSD50K screams it still raises SOS 87.8% of the time. False alarms are the problem: 7.7% of
+everyday clips (13% of speech) trigger SOS, so on FSD50K only about 1 in 7 SOS alerts is a real scream. Sirens are
+learned from only 9 NINA videos, so most outside sirens are called background (9-25% recognised). Sounds absent from training trigger false SOS: roosters
 (83%) and cats (55%) as screams; glass breaking (68%), thunderstorms (43%) and fireworks (33%); crying babies (43%).
 The fix is more varied training data (sirens, animals, impacts, everyday sound, unacted screams), keeping some
 outside sets for testing only.
@@ -253,8 +260,9 @@ and none for its 4 tire skids; on a test-fold ASVP scream it raised SOS 1.5 s af
 
 ## Limitations
 
-- **Weak on unseen datasets** (see External test): 25% of ESC-50 sirens recognised, 10.2% false SOS on everyday
-  ESC-50 sounds, 67.5% on a small outside scream set. The internal test numbers are optimistic.
+- **Weak on unseen datasets** (see External test): it still catches 87.8% of real-world FSD50K screams, but raises
+  false SOS on 7.7-10.2% of everyday outside clips (13% of speech) and recognises only 9-25% of outside sirens. The
+  internal test numbers are optimistic.
 - **Crashes come almost only from MIVIA** (200 of 210); NINA has 10 in-car crashes from 2 videos. Crash detection
   on in-car or phone audio is less proven than on roadside audio.
 - **Screams are mostly acted** (ASVP-ESD); real screams in the street will sound different.

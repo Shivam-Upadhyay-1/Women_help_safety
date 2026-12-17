@@ -105,19 +105,95 @@ def load_fsd50k():
     return df
 
 
+class _Joined:
+    """Read-only view of several files as one byte stream (the parts of a split zip, in order)."""
+
+    def __init__(self, parts):
+        self.parts = [Path(p) for p in parts]
+        self.starts, pos = [], 0
+        for p in self.parts:
+            self.starts.append(pos)
+            pos += p.stat().st_size
+        self.size = pos
+        self.handles = [open(p, "rb") for p in self.parts]
+
+    def read(self, offset, n):
+        out = bytearray()
+        while n > 0:
+            i = max(k for k, s in enumerate(self.starts) if s <= offset)
+            h = self.handles[i]
+            h.seek(offset - self.starts[i])
+            chunk = h.read(min(n, self.parts[i].stat().st_size - (offset - self.starts[i])))
+            if not chunk:
+                break
+            out += chunk
+            offset += len(chunk)
+            n -= len(chunk)
+        return bytes(out)
+
+    def close(self):
+        for h in self.handles:
+            h.close()
+
+
 def extract_split_zip(parts, out):
-    """Extract a split zip (.z01 ... .zip) by concatenating the parts and re-basing offsets with zipfile."""
-    joined = out / "_joined.zip"
-    with open(joined, "wb") as w:
-        for p in parts:
-            with open(p, "rb") as r:
-                while chunk := r.read(1 << 24):
-                    w.write(chunk)
-    # zipfile tolerates data before the archive start; split-archive offsets are relative to the first disk,
-    # which is the start of the concatenated file, so it reads directly.
-    with zipfile.ZipFile(joined) as zf:
-        zf.extractall(out)
-    joined.unlink()
+    """Extract a split zip (.z01 ... .zip; Python's zipfile refuses these). Offsets in a split archive are
+    relative to the start of the part ('disk') they sit on, so each is shifted by that part's start."""
+    import struct
+    import zlib
+    j = _Joined(parts)
+    try:
+        tail = j.read(max(0, j.size - (1 << 20)), min(j.size, 1 << 20))
+        base = j.size - len(tail)
+        loc = tail.rfind(b"PK\x06\x07")                   # zip64 end-of-central-directory locator
+        if loc >= 0:
+            _, z64_disk, z64_off, _ = struct.unpack("<IIQI", tail[loc:loc + 20])
+            rec = j.read(j.starts[z64_disk] + z64_off, 56)
+            (_, _, _, _, _, cd_disk, _, n_entries, cd_size, cd_off) = struct.unpack("<IQHHIIQQQQ", rec)
+        else:
+            e = tail.rfind(b"PK\x05\x06")
+            (_, _, cd_disk, _, n_entries, cd_size, cd_off, _) = struct.unpack("<IHHHHIIH", tail[e:e + 22])
+        cd = j.read(j.starts[cd_disk] + cd_off, cd_size)
+        p, done = 0, 0
+        while p < len(cd) and cd[p:p + 4] == b"PK\x01\x02":
+            (method, crc, csize, usize, nlen, xlen, clen, disk, lh_off) = (
+                struct.unpack("<H", cd[p + 10:p + 12])[0], *struct.unpack("<III", cd[p + 16:p + 28]),
+                *struct.unpack("<HHH", cd[p + 28:p + 34]), struct.unpack("<H", cd[p + 34:p + 36])[0],
+                struct.unpack("<I", cd[p + 42:p + 46])[0])
+            name = cd[p + 46:p + 46 + nlen].decode("utf-8", "replace")
+            extra = cd[p + 46 + nlen:p + 46 + nlen + xlen]
+            q = 0
+            while q + 4 <= len(extra):                     # zip64 extra field holds the real sizes/offset/disk
+                hid, hlen = struct.unpack("<HH", extra[q:q + 4])
+                if hid == 1:
+                    vals, k = extra[q + 4:q + 4 + hlen], 0
+                    if usize == 0xFFFFFFFF:
+                        usize = struct.unpack("<Q", vals[k:k + 8])[0]; k += 8
+                    if csize == 0xFFFFFFFF:
+                        csize = struct.unpack("<Q", vals[k:k + 8])[0]; k += 8
+                    if lh_off == 0xFFFFFFFF:
+                        lh_off = struct.unpack("<Q", vals[k:k + 8])[0]; k += 8
+                    if disk == 0xFFFF:
+                        disk = struct.unpack("<I", vals[k:k + 4])[0]
+                q += 4 + hlen
+            p += 46 + nlen + xlen + clen
+            dest = out / name
+            if name.endswith("/"):
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            lh_abs = j.starts[disk] + lh_off
+            lh = j.read(lh_abs, 30)
+            ln, lx = struct.unpack("<HH", lh[26:30])
+            data = j.read(lh_abs + 30 + ln + lx, csize)
+            raw = zlib.decompress(data, -15) if method == 8 else data
+            if zlib.crc32(raw) != crc:
+                raise ValueError(f"CRC mismatch in {name}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            done += 1
+        print(f"  extracted {done} files from split archive", flush=True)
+    finally:
+        j.close()
 
 
 def load_screaming():
