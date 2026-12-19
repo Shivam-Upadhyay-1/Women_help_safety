@@ -4,6 +4,8 @@ import MapView, { CROWD_COLORS, LEVEL_COLORS } from '../components/MapView.jsx'
 import { Badge, Cta, Notice, PageHead } from '../components/ui.jsx'
 import { ApiError, del, deviceId, get, onLive, patch, post, setUser, useAuth } from '../lib/api.js'
 import { refreshMyShare, useMyShare } from '../lib/live.js'
+import { onRouteRequest, takeRoute } from '../lib/nav.js'
+import { useArea } from '../lib/areas.js'
 import { distanceM, distanceToLine, fmtDistance, fmtDuration, useLocation } from '../lib/location.js'
 
 const MODES = [
@@ -49,8 +51,15 @@ export default function SafeMap({ config, requireSignIn, toast }) {
   const [rateTrip, setRateTrip] = useState(null)
   const [offlineVenues, setOfflineVenues] = useState(() => JSON.parse(localStorage.getItem('haven.venues') || '[]'))
   const [online, setOnline] = useState(navigator.onLine)
-  const pos = loc.pos
-  const myShare = useMyShare()
+  // Without GPS, start from the position this phone is already sharing (fresh in the last 2 minutes).
+  // Memoised: effects depend on pos, so it must stay the same object between renders.
+  const myShareFix = useMyShare()
+  const last = myShareFix.last
+  const sharedPos = useMemo(() => (last && Date.now() - last.at < 120000
+    ? { lon: last.lon, lat: last.lat, accuracy: last.accuracy, at: last.at, shared: true } : null), [last])
+  const pos = loc.pos || sharedPos
+  const { areas, area, pick } = useArea(config, pos)
+  const myShare = myShareFix
 
   // ---------------- location: asked only when needed ----------------
   function needLocation(why) {
@@ -145,6 +154,17 @@ export default function SafeMap({ config, requireSignIn, toast }) {
     }
   }
 
+  // "Go here" from the companion: open walking routes to that place (the page stays mounted, so listen too).
+  const [pendingRoute, setPendingRoute] = useState(() => takeRoute())
+  useEffect(() => onRouteRequest(() => setPendingRoute(takeRoute())), [])
+  useEffect(() => {
+    if (!pendingRoute) return
+    const d = { name: pendingRoute.name, lon: pendingRoute.lon, lat: pendingRoute.lat, kind: pendingRoute.kind }
+    setPanel('route'); setMode('walk'); chooseDest(d)
+    if (pos) { findRoutes(d, 'walk'); setPendingRoute(null) }
+    else setNeedPos('Haven needs your location to show the walking route to ' + d.name + '.')
+  }, [pendingRoute, pos?.lon]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const drawn = useMemo(() => (routeSet?.routes || []).map((r) => ({
     id: r.id, coords: r.coords, level: scores[r.id]?.level, removed: scores[r.id]?.removed,
   })), [routeSet, scores])
@@ -224,10 +244,17 @@ export default function SafeMap({ config, requireSignIn, toast }) {
 
   // ---------------- crowd map and escape (Phases 7 and 8) ----------------
   const refreshCrowd = useCallback(async () => {
-    const b = config?.bbox
+    const b = area?.bbox
     if (!b) return
     try { setCrowdCells((await get(`/v1/crowd?bbox=${b.join(',')}`)).cells) } catch { /* keep last */ }
-  }, [config])
+  }, [area?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Moving into another area (or picking it) brings the map there.
+  const firstArea = useRef(area.key)
+  useEffect(() => {
+    if (firstArea.current === area.key) return
+    firstArea.current = area.key
+    mapRef.current?.flyTo(area.center[0], area.center[1], 12)
+  }, [area.key]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!crowdOn) return
     refreshCrowd()
@@ -296,7 +323,9 @@ export default function SafeMap({ config, requireSignIn, toast }) {
     if (!needLocation('Reports are only accepted from people near the place, so Haven needs your location.')) return
     try {
       const r = await post('/v1/reports', { type, level, lon: pos.lon, lat: pos.lat, reporter_lon: pos.lon, reporter_lat: pos.lat })
-      if (type === 'crowd') toast(`Thank you. This area now shows: ${CROWD_WORDS[r.cell_level] || r.cell_level}.`)
+      if (type === 'crowd') toast(r.cell_level === 'unknown'
+        ? 'Thank you. Your report is counted; the map changes when another person nearby reports the same.'
+        : `Thank you. This area now shows: ${CROWD_WORDS[r.cell_level] || r.cell_level}.`)
       else if (type === 'danger') toast(`Thank you. ${r.effect}. If you are in danger now, call 112.`)
       else toast('Thank you. The broken light was noted.')
       if (crowdOn) refreshCrowd()
@@ -320,13 +349,21 @@ export default function SafeMap({ config, requireSignIn, toast }) {
 
       <div className="map-layout">
         <div className="map-wrap">
-          <MapView ref={mapRef} center={config?.center || [77.5946, 12.9716]} bounds={config?.bbox || [77.46, 12.83, 77.78, 13.14]}
+          <MapView ref={mapRef} center={area.center} bounds={area.bbox}
             user={pos} markers={markers} routes={drawn} selectedRoute={selected} crowd={crowdOn ? crowdCells : []}
             escapePath={plan?.path} places={panel === 'places' ? placeDots : []}
             onLongPress={onLongPress} onMapClick={onMapClick} onMarkerClick={onMarkerClick} onPlaceClick={onPlaceClick}
             onRouteClick={setSelected} />
 
           <div className="map-tools">
+            {areas.length > 1 && (
+              <div className="area-switch" role="group" aria-label="Area">
+                {areas.map((a) => (
+                  <button key={a.key} className={`map-chip ${a.key === area.key ? 'on' : ''}`}
+                    onClick={() => { pick(a.key); mapRef.current?.flyTo(a.center[0], a.center[1], 12) }}>{a.name}</button>
+                ))}
+              </div>
+            )}
             <button className={`map-chip ${crowdOn ? 'on' : ''}`} onClick={() => setCrowdOn((v) => !v)}>
               <Icon name="crowd" size={15} /> Crowd map
             </button>

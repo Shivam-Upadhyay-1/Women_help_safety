@@ -165,7 +165,12 @@ export default function App() {
     setSosResult(null)
     if (!auth.token) { setSosResult({ error: 'Not signed in: no contacts could be told. Call 112.' }); return }
     const send = (lon, lat) => post('/v1/sos', { lon, lat })
-      .then((r) => { setSosResult(r); setSos((s) => (s.status === 'active' ? { ...s, sosId: r.sos_id } : s)); refreshMyShare() })
+      .then((r) => {
+        setSosResult(r); setSos((s) => (s.status === 'active' ? { ...s, sosId: r.sos_id } : s)); refreshMyShare()
+        // The companion checks in at once (built in, needs no AI service).
+        post('/v1/companion/checkin', lon != null ? { lon, lat } : {})
+          .then(() => window.dispatchEvent(new Event('haven:companion'))).catch(() => {})
+      })
       .catch((e) => setSosResult({ error: `${e.message} Call 112.` }))
     if (!navigator.geolocation) return send(null, null)
     navigator.geolocation.getCurrentPosition((p) => send(p.coords.longitude, p.coords.latitude), () => send(null, null),
@@ -255,7 +260,7 @@ export default function App() {
           ) : (
             <button className="btn btn-ghost nav-signin" onClick={() => setSignIn('')}>Sign in</button>
           )}
-          <button className="sos-btn" onClick={() => requestSos()}>
+          <button className="sos-btn" aria-label={sos.status === 'active' ? 'SOS alert active: open it' : 'SOS: start an emergency alert'} onClick={() => requestSos()}>
             <span className="cta-ico"><Icon name="alert" size={15} strokeWidth={2} /></span>
             <span>{sos.status === 'active' ? 'ACTIVE' : 'SOS'}</span>
           </button>

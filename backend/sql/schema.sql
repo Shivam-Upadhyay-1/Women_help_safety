@@ -318,3 +318,36 @@ CREATE TABLE IF NOT EXISTS share_points (
     geom        geometry(Point, 32643) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS share_points_share_at ON share_points (share_id, at);
+
+-- ---------------------------------------------------------------
+-- Companion (chatbot): one vector store for Haven's safety guidance and the user's own notes,
+-- and the conversation (kept 7 days: enough to continue a chat or review an SOS, not a chat archive).
+-- ---------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS companion_docs (
+    id          bigserial PRIMARY KEY,
+    owner_id    bigint REFERENCES users(id) ON DELETE CASCADE,     -- NULL = Haven guidance
+    kind        text NOT NULL CHECK (kind IN ('guidance', 'note')),
+    source      text,                                              -- guidance: file#section
+    title       text,
+    body        text NOT NULL,
+    tags        text[] NOT NULL DEFAULT '{}',
+    content_hash text,
+    embedding   real[] NOT NULL,                                   -- 384-d, all-MiniLM-L6-v2, unit length
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS companion_docs_source ON companion_docs (source) WHERE kind = 'guidance';
+CREATE INDEX IF NOT EXISTS companion_docs_owner ON companion_docs (owner_id) WHERE kind = 'note';
+
+CREATE TABLE IF NOT EXISTS companion_messages (
+    id          bigserial PRIMARY KEY,
+    user_id     bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role        text NOT NULL CHECK (role IN ('user', 'assistant')),
+    mode        text NOT NULL DEFAULT 'normal' CHECK (mode IN ('normal', 'sos')),
+    text        text NOT NULL,
+    actions     jsonb NOT NULL DEFAULT '[]',
+    sos_id      bigint REFERENCES sos_events(id) ON DELETE SET NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS companion_messages_user ON companion_messages (user_id, id);
+-- Example questions per guidance entry (n × 384, flattened): matched question-to-question, scored as the best of all.
+ALTER TABLE companion_docs ADD COLUMN IF NOT EXISTS cue_embeddings real[] NOT NULL DEFAULT '{}';

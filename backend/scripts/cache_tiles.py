@@ -35,8 +35,8 @@ async def main() -> None:
                 await tiles.font(fs, rng)
             except Exception as e:  # a missing range is fine
                 print(f"font {fs} {rng}: {e.__class__.__name__}")
-    todo = list(tiles.tiles_for_city())
-    print(f"tile set {version}: {len(todo)} tiles for the city area, {len(fonts)} font stacks")
+    todo = list(tiles.tiles_for_areas())
+    print(f"tile set {version}: {len(todo)} tiles for all areas, {len(fonts)} font stacks")
     sem = asyncio.Semaphore(4)
     done = failed = 0
 

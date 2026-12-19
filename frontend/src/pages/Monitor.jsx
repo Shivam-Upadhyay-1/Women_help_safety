@@ -66,7 +66,7 @@ export default function Monitor() {
   return (
     <div className="page">
       <PageHead
-        eyebrow="Monitoring / 003 // Voice, face and sound"
+        eyebrow="Monitoring // Voice, face and sound"
         hl="Listening"
         title="for distress"
         sub="Haven listens for signs of distress in your voice and surroundings. Audio is analysed on your phone and is not stored."

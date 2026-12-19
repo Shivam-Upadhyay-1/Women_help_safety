@@ -65,7 +65,7 @@ export default function Live({ config, requireSignIn }) {
   if (!auth.token) {
     return (
       <div className="page">
-        <PageHead eyebrow="Live / 006 // Following" hl="Live" title="tracking"
+        <PageHead eyebrow="Live // Following" hl="Live" title="tracking"
           sub="People who share their location with you appear here, with the route they are taking." />
         <Card><p>Sign in to follow the people who share their location with you.</p>
           <div className="btn-row mt"><Cta onClick={() => requireSignIn('Sign in to see who is sharing with you.')}>Sign in</Cta></div></Card>
@@ -76,7 +76,7 @@ export default function Live({ config, requireSignIn }) {
   const activeSos = list.filter((s) => s.kind === 'sos' && s.active)
   return (
     <div className="page">
-      <PageHead eyebrow="Live / 006 // Following" hl="Live" title="tracking"
+      <PageHead eyebrow="Live // Following" hl="Live" title="tracking"
         sub="People who share their location with you, the path they have taken, and where they are heading." />
 
       {activeSos.length > 0 && (
@@ -91,7 +91,7 @@ export default function Live({ config, requireSignIn }) {
       <div className="live-layout">
         <Card title="Map" index="1" pad={false}>
           <div className="live-map">
-            <MapView ref={mapRef} center={config?.center || [77.5946, 12.9716]} bounds={config?.bbox || [77.46, 12.83, 77.78, 13.14]}
+            <MapView ref={mapRef} center={config?.center || [77.5946, 12.9716]} bounds={null}
               people={people} onPersonClick={(id) => { setSelected(id); fitted.current = null }} />
           </div>
           <div className="live-legend small muted">

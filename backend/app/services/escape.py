@@ -408,6 +408,12 @@ def escape(conn, who: str | None, p: LonLat, current: dict | None = None, night:
         start_cell = crowd_cell((row["lon"], row["lat"]), s)
     # Inside: the person, or the path network where they stand, is in the Blocked area.
     inside = my_level == BLOCKED or (area is not None and (my_cell in area["cells"] or start_cell in area["cells"]))
+    # Is any crowding actually reported around here? (One indexed lookup.) Without it the plan must not say
+    # "crowd ahead": it only offers the nearest open space in case it feels crowded.
+    from .crowd import cells_around
+    crowd_reported = (inside or area is not None or my_level in (BUSY, BLOCKED) or bool(conn.execute(
+        "SELECT 1 FROM crowd_state WHERE cell = ANY (%s) AND level IN ('busy', 'blocked') LIMIT 1",
+        (cells_around(p, s),)).fetchone()))
     crowd_key = h3.latlng_to_cell(centre[1], centre[0], s["crowd_cells"]["h3_resolution"]) if centre else my_cell
 
     edges = priced_network(conn, p, s["crowd_route"]["relief_search_m"], centre if inside else None, night, s, edges_cache,
@@ -462,7 +468,8 @@ def escape(conn, who: str | None, p: LonLat, current: dict | None = None, night:
                             created_at = now()""", (crowd_key, keep["key"], who))
         plan = keep
 
-    result = {"crowd_level_here": my_level, "inside_blocked": inside, "crowd_key": crowd_key, "night": night,
+    result = {"crowd_level_here": my_level, "inside_blocked": inside, "crowd_reported": crowd_reported,
+              "crowd_key": crowd_key, "night": night,
               "blocked_centre": centre, "options": len(ranked),
               "follow_staff": "Follow police and staff first.", "emergency_number": "112",
               "recheck_seconds": s["crowd_route"]["recheck_seconds"], "rejected": rejected}
@@ -472,8 +479,7 @@ def escape(conn, who: str | None, p: LonLat, current: dict | None = None, night:
         result.update({
             "place": {k: v for k, v in plan.items() if not k.startswith("_")},
             "path": coords,
-            "message": f"Crowd ahead. Less crowded place: {plan['name']}, {mins} min walk. "
-                       f"Path: {_summary_words(plan['path_score'])}. Follow police and staff first.",
+            "message": _plan_message(plan, mins, crowd_reported),
             "not_checked": not plan["reviewed"],
             "alternatives": [{k: v for k, v in o.items() if not k.startswith("_")} for o in ranked if o is not plan][:3],
         })
@@ -484,6 +490,20 @@ def escape(conn, who: str | None, p: LonLat, current: dict | None = None, night:
                        "edge_of_crowd": nearest_clear_point(conn, p, s)})
     result["elapsed_ms"] = round((time.perf_counter() - t0) * 1000)
     return result
+
+
+ALREADY_THERE_M = 40
+
+
+def _plan_message(plan: dict, mins: int, crowd_reported: bool) -> str:
+    path = _summary_words(plan["path_score"])
+    if crowd_reported:
+        return f"Crowd ahead. Less crowded place: {plan['name']}, {mins} min walk. Path: {path}. Follow police and staff first."
+    if plan["walk_m"] <= ALREADY_THERE_M:
+        return (f"No crowding has been reported near you, and you are already at an open space ({plan['name']}). "
+                "If it starts to feel crowded, move towards its edges and follow police and staff.")
+    return (f"No crowding has been reported near you. If it feels crowded, the nearest open space is {plan['name']}, "
+            f"{mins} min walk. Path: {path}. Follow police and staff first.")
 
 
 def nearest_clear_point(conn, p: LonLat, s: dict = SETTINGS) -> LonLat | None:

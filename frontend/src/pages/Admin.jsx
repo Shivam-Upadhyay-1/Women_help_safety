@@ -53,7 +53,7 @@ export default function Admin({ toast }) {
   const rows = data?.[kind] || []
   return (
     <div className="page">
-      <PageHead eyebrow="Admin / 009 // Venues and reports" hl="Admin" title="tools"
+      <PageHead eyebrow="Admin // Venues and reports" hl="Admin" title="tools"
         sub="Add the places crowd routing relies on, set official instructions, and remove false reports. Reporters are never shown." />
       <div className="grid-main">
         <Card title="Places" index="1">

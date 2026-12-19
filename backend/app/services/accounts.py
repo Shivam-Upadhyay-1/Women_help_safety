@@ -97,6 +97,15 @@ def verify_code(conn, email: str, code: str) -> tuple[str, dict]:
     return token, public_user(user)
 
 
+def new_session(conn, user_id: int) -> str:
+    """A new, separate session for an already signed-in user. It gives nothing the caller does not already
+    have, and signing it out leaves the original session alone (used for one session per browser tab)."""
+    token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, now() + make_interval(days => %s))",
+                 (_hash(token), user_id, SESSION_DAYS))
+    return token
+
+
 def user_for_token(conn, token: str | None) -> dict | None:
     if not token:
         return None

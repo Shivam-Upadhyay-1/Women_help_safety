@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 
+from .areas import areas
 from .settings import SETTINGS
 
 UPSTREAM = "https://tiles.openfreemap.org"
@@ -85,11 +86,13 @@ async def style() -> dict:
     st["sources"].pop("ne2_shaded", None)
     st["layers"] = [l for l in st["layers"]
                     if l.get("source") != "ne2_shaded" and l.get("source-layer") != "boundary"]
-    w, s, e, n = SETTINGS["city"]["bbox"]
+    boxes = [a["bbox"] for a in areas()]
     st["sources"]["openmaptiles"] = {
         "type": "vector", "tiles": [f"/v1/tiles/t/{version}/{{z}}/{{x}}/{{y}}.pbf"],
         "minzoom": 0, "maxzoom": MAX_Z,
-        "bounds": [w - MARGIN, s - MARGIN, e + MARGIN, n + MARGIN],
+        # The map asks only for tiles inside all areas together; the server still checks each area (tile_in_area).
+        "bounds": [min(b[0] for b in boxes) - MARGIN, min(b[1] for b in boxes) - MARGIN,
+                   max(b[2] for b in boxes) + MARGIN, max(b[3] for b in boxes) + MARGIN],
         # OpenFreeMap and OpenStreetMap are credited by the map's own attribution line.
         "attribution": '<a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a>',
     }
@@ -99,15 +102,18 @@ async def style() -> dict:
 
 
 def tile_in_area(z: int, x: int, y: int) -> bool:
+    """Only tiles touching one of Haven's areas (plus a margin) are served: not an open map proxy."""
     if not (0 <= z <= MAX_Z and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
         return False
-    w, s, e, n = SETTINGS["city"]["bbox"]
-    w, s, e, n = w - MARGIN, s - MARGIN, e + MARGIN, n + MARGIN
     k = 2 ** z
     lon0, lon1 = x / k * 360 - 180, (x + 1) / k * 360 - 180
     lat1 = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / k))))
     lat0 = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 1) / k))))
-    return lon1 >= w and lon0 <= e and lat1 >= s and lat0 <= n
+    for a in areas():
+        w, s, e, n = a["bbox"]
+        if lon1 >= w - MARGIN and lon0 <= e + MARGIN and lat1 >= s - MARGIN and lat0 <= n + MARGIN:
+            return True
+    return False
 
 
 async def tile(version: str, z: int, x: int, y: int) -> bytes | None:
@@ -167,9 +173,31 @@ async def sprite(name: str) -> bytes | None:
     return await _cached_file(f"sprites/{tag}/{name}", f"{base.rsplit('/', 1)[0]}/{name}")
 
 
+DETAIL_FROM_Z = 13     # below this, whole areas are cached; from here only each area's detail box
+
+
+def tiles_for_areas():
+    """Tiles to pre-load: every area at zoom 0-12, and each area's detail box (a city) at zoom 13-14.
+    Parts of a large area outside its detail box are fetched and kept on first view."""
+    seen = set()
+    for a in areas():
+        for t in _tiles_in(a["bbox"], range(0, DETAIL_FROM_Z)):
+            if t not in seen:
+                seen.add(t)
+                yield t
+        for t in _tiles_in(a.get("detail_bbox") or a["bbox"], range(DETAIL_FROM_Z, MAX_Z + 1)):
+            if t not in seen:
+                seen.add(t)
+                yield t
+
+
 def tiles_for_city(zooms=range(0, MAX_Z + 1)):
-    """Every tile of the city area, for pre-loading."""
-    w, s, e, n = SETTINGS["city"]["bbox"]
+    """Every tile of the default area (kept for the tests and older scripts)."""
+    return _tiles_in(SETTINGS["city"]["bbox"], zooms)
+
+
+def _tiles_in(bbox, zooms):
+    w, s, e, n = bbox
     w, s, e, n = w - MARGIN, s - MARGIN, e + MARGIN, n + MARGIN
     for z in zooms:
         k = 2 ** z

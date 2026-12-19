@@ -51,7 +51,7 @@ export default function Circle({ requireSignIn, toast, go }) {
   if (!auth.token) {
     return (
       <div className="page">
-        <PageHead eyebrow="Trusted circle / 006 // Contacts" hl="Your" title="circle"
+        <PageHead eyebrow="Trusted circle // Contacts" hl="Your" title="circle"
           sub="The people told when you press SOS, and the only people who can ever see your location." />
         <Card><p>Sign in to add the people you trust.</p><div className="btn-row mt"><Cta onClick={() => requireSignIn('Sign in to manage your trusted circle.')}>Sign in</Cta></div></Card>
       </div>
@@ -85,7 +85,7 @@ export default function Circle({ requireSignIn, toast, go }) {
   const center = visible.find((v) => v.lon != null)
   return (
     <div className="page">
-      <PageHead eyebrow="Trusted circle / 006 // Contacts" hl="Your" title="circle"
+      <PageHead eyebrow="Trusted circle // Contacts" hl="Your" title="circle"
         sub="The people told when you press SOS, and the only people who can ever see your location." />
 
       {mine && (
@@ -102,7 +102,7 @@ export default function Circle({ requireSignIn, toast, go }) {
 
       <div className="grid-main">
         <Card title="People" index="1" pad={false}>
-          <table className="table table-lg">
+          <table className="table table-lg contacts-table">
             <thead><tr><th /><th>Name</th><th>Email</th><th>Phone</th><th>In the app</th><th /></tr></thead>
             <tbody>
               {contacts.map((c) => (

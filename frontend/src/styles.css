@@ -895,3 +895,69 @@ button.avatar { cursor: pointer; }
 :root { --sos-red: #d92d20; }
 .badge-sos { border-color: var(--sos-red); color: #fff; background: var(--sos-red); }
 .live-row.sos.on { border-color: var(--sos-red); }
+
+/* Companion chat */
+.chat.compact { border: 0; background: transparent; }
+.chat.compact .chat-log { max-height: 420px; padding: 14px; gap: 12px; }
+.msg.sos .msg-who { color: var(--sos-red); }
+.msg-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: flex-start; }
+.quick-replies { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-places { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 520px; }
+.chat-place { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); background: var(--bg); }
+.chat-place .place-main { flex: 1; min-width: 0; }
+.chat-place .place-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.companion-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 2px; }
+.companion-notes { border: 1px solid var(--line); background: var(--panel); padding: 14px 18px; }
+.companion-notes ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.companion-notes li { display: flex; justify-content: space-between; gap: 12px; }
+.pad-card { padding: 18px; }
+
+/* Trusted circle contacts on phones: each person becomes a small card instead of a wide table row. */
+@media (max-width: 760px) {
+  .contacts-table thead { display: none; }
+  .contacts-table, .contacts-table tbody { display: block; width: 100%; }
+  .contacts-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 12px; align-items: center;
+    padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .contacts-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .contacts-table td:nth-child(1) { grid-row: 1; grid-column: 1; }
+  .contacts-table td:nth-child(2) { grid-row: 1; grid-column: 2; }
+  .contacts-table td:nth-child(6) { grid-row: 1; grid-column: 3; }
+  .contacts-table td:nth-child(3), .contacts-table td:nth-child(4), .contacts-table td:nth-child(5) { grid-column: 2 / 4; }
+  .contacts-table td:nth-child(3) { overflow-wrap: anywhere; font-size: 13px; }
+  .contacts-table td[colspan] { grid-column: 1 / 4; }
+}
+.fmt-line { min-height: 1em; }
+.fmt-gap { height: 6px; }
+.fmt-li { display: grid; grid-template-columns: 1.4em 1fr; gap: 2px; }
+.fmt-mark { color: var(--text-3); }
+.bubble code { font-family: var(--mono); font-size: 12.5px; }
+.area-switch { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.test-profiles { margin: 4px 0 14px; padding: 10px 12px; border: 1px dashed var(--line-2); display: flex; flex-direction: column; gap: 8px; }
+
+/* Interaction: hovers turn clickable things blue, taps press in, pages and messages ease in. Transforms and
+   colours only (cheap for the browser); switched off for people who ask their device for less motion. */
+.btn, .filter, .map-chip, .ptab, .report-btn, .alt-row, .saved-row, .place-row, .live-row, .chat-place,
+.nav-item, .link-btn, .toast-action, .icon-x, .avatar, .sos-btn, .rate-btn {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s ease;
+}
+.btn-ghost:hover, .filter:hover, .map-chip:hover, .report-btn:hover, .alt-row:hover, .saved-row:hover,
+.place-row:hover, .live-row:hover, .chat-place:hover, .nav-item:hover, .rate-btn:hover, .ptab:hover {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.place-row:hover .muted, .live-row:hover .muted, .chat-place:hover .muted, .alt-row:hover .muted { color: rgba(255,255,255,.8); }
+.btn-primary:hover { filter: brightness(1.12); }
+.btn:active, .filter:active, .map-chip:active, .ptab:active, .report-btn:active, .alt-row:active, .saved-row:active,
+.place-row:active, .live-row:active, .chat-place:active, .nav-item:active, .sos-btn:active, .rate-btn:active {
+  transform: scale(.96);
+}
+@keyframes haven-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.page > * { animation: haven-rise .32s ease both; }
+.page > *:nth-child(2) { animation-delay: .04s; }
+.page > *:nth-child(3) { animation-delay: .08s; }
+.page > *:nth-child(4) { animation-delay: .12s; }
+.chat-log .msg, .toast { animation: haven-rise .22s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .page > *, .chat-log .msg, .toast { animation: none; }
+  .btn:active, .filter:active, .map-chip:active, .nav-item:active { transform: none; }
+}

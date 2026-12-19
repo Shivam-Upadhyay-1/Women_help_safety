@@ -175,3 +175,21 @@ def end_sos(conn, user: dict, sos_id: int) -> dict | None:
         send_email(conn, e["email"], f"{display_name(user)} is safe now", text)
     return {"id": sos_id, "status": "ended", "changed": True, "cancelled": len(cancelled),
             "safe_sms_queued": queued, "emailed": len(emails)}
+
+
+def queue_calls(conn, user: dict, sos_id: int) -> dict:
+    """Another round of calls to every contact with a phone, during an active SOS (asked for by the user)."""
+    ev = _own_event(conn, user, sos_id)
+    if not ev or ev["status"] != "active":
+        return {"calls_queued": 0, "error": "No active SOS alert."}
+    if not gateway_enabled():
+        return {"calls_queued": 0, "error": "Automatic calls are not set up on this server."}
+    contacts = conn.execute("SELECT id, phone FROM contacts WHERE owner_id = %s AND phone IS NOT NULL ORDER BY id",
+                            (user["id"],)).fetchall()
+    if not contacts:
+        return {"calls_queued": 0, "error": "Nobody in your trusted circle has a phone number saved."}
+    seq = conn.execute("SELECT coalesce(max(seq), 0) AS m FROM sos_jobs WHERE sos_id = %s", (sos_id,)).fetchone()["m"]
+    with conn.cursor() as cur:
+        cur.executemany("""INSERT INTO sos_jobs (sos_id, contact_id, kind, seq, to_phone) VALUES (%s, %s, 'call', %s, %s)""",
+                        [(sos_id, c["id"], seq + i + 1, c["phone"]) for i, c in enumerate(contacts)])
+    return {"calls_queued": len(contacts)}

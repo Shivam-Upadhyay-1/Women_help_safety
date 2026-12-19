@@ -53,6 +53,14 @@
     "timezone": "Asia/Kolkata",
     "metric_srid": 32643
   },
+  "areas": [
+    { "key": "bengaluru", "name": "Bengaluru", "bbox": [77.46, 12.83, 77.78, 13.14], "center": [77.5946, 12.9716],
+      "source": "https://download.openstreetmap.fr/extracts/asia/india/karnataka-latest.osm.pbf",
+      "detail_bbox": [77.46, 12.83, 77.78, 13.14] },
+    { "key": "haryana", "name": "Haryana (Gurugram)", "bbox": [74.45, 27.65, 77.62, 30.95], "center": [77.0266, 28.4595],
+      "source": "https://download.openstreetmap.fr/extracts/asia/india/haryana-latest.osm.pbf",
+      "detail_bbox": [76.85, 28.33, 77.2, 28.56] }
+  ],
   "people_points": { "normal": 20, "busy": 12, "unknown": 10, "empty": 4 },
   "shops": {
     "radius_m": 100,
@@ -135,5 +143,17 @@
     "keep_jobs_days": 30,
     "discovery_udp_port": 47321,
     "beacon_seconds": 3
+  },
+  "companion": {
+    "model": "openai/gpt-oss-120b",
+    "base_url": "https://api.groq.com/openai/v1",
+    "reasoning_effort": "low",
+    "temperature": 0.3,
+    "timeout_s": 25,
+    "max_tool_rounds": 3,
+    "wait_for_key_s": 10,
+    "keep_messages_days": 7,
+    "normal": { "history_turns": 8, "guidance_k": 3, "guidance_min": 0.30, "notes_k": 3, "notes_min": 0.35, "max_tokens": 700 },
+    "sos": { "stay_minutes": 15, "history_turns": 4, "guidance_k": 3, "guidance_min": 0.25, "notes_k": 2, "notes_min": 0.45, "places_k": 3, "max_tokens": 260, "max_words": 70 }
   }
 }

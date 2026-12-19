@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 JAR = os.getenv("GRAPHHOPPER_JAR", "E:/tools/downloads/graphhopper-web-11.1.jar")
-HEAP = os.getenv("GRAPHHOPPER_HEAP", "1g")
+HEAP = os.getenv("GRAPHHOPPER_HEAP", "1536m")   # Bengaluru + Haryana; 1g was enough for Bengaluru alone
 
 if not Path(JAR).exists():
     sys.exit(f"GraphHopper jar not found at {JAR}. Set GRAPHHOPPER_JAR.")

@@ -1,6 +1,10 @@
 """Test setup. Database tests use TEST_DATABASE_URL (haven_test) only, never the live database."""
 import os
 os.environ.setdefault("GATEWAY_BEACON", "0")   # no LAN broadcasts from tests
+# Tests never call the real AI service (and never spend the keys' quota). Set before app.settings loads
+# .env, which does not override variables that already exist. Live checks: tests/live_check_companion.py.
+os.environ["GROQ_API_KEYS"] = ""
+os.environ["GROQ_API_KEY"] = ""
 from pathlib import Path
 
 import psycopg
@@ -10,7 +14,7 @@ from psycopg.rows import dict_row
 from app.settings import TEST_DATABASE_URL
 
 SQL = Path(__file__).resolve().parents[1] / "sql"
-APP_TABLES = ["share_points", "sos_jobs", "sos_events", "api_usage", "crowd_reports", "crowd_state", "danger_reports", "light_reports", "ratings", "trips",
+APP_TABLES = ["companion_messages", "share_points", "sos_jobs", "sos_events", "api_usage", "crowd_reports", "crowd_state", "danger_reports", "light_reports", "ratings", "trips",
               "presence", "presence_usual", "escape_assignments", "markers", "share_viewers", "shares",
               "live_positions", "notifications", "email_log", "contacts", "sessions", "login_codes",
               "venue_exits", "relief_places", "venues", "events", "users", "crowd_watches", "trip_alerts"]

@@ -18,7 +18,7 @@ export default function Activity() {
 
   return (
     <div className="page">
-      <PageHead eyebrow="Activity / 007 // Last 30 days" hl="Log" title="of events" sub="Everything Haven noticed or did, newest first." />
+      <PageHead eyebrow="Activity // Last 30 days" hl="Log" title="of events" sub="Everything Haven noticed or did, newest first." />
       <div className="tabs">
         {TABS.map((x) => (
           <button key={x.id} className={`tab ${tab === x.id ? 'on' : ''}`} onClick={() => setTab(x.id)}>{x.label}</button>

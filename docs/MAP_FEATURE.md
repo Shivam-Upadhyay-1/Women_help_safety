@@ -45,9 +45,18 @@ Make someone an admin by adding their email to `ADMIN_EMAILS` in `.env`.
    `initdb`, add the settings at the end of `E:\tools\pgdata\postgresql.conf` (port 5433), create role `haven`,
    databases `haven` and `haven_test`, and as superuser `CREATE EXTENSION postgis, pgrouting, h3, h3_postgis` in both.
 3. `psql -f backend/sql/schema.sql` in both databases.
-4. OSM data: download the Karnataka extract (download.openstreetmap.fr), then
-   `python backend/scripts/clip_city.py karnataka-latest.osm.pbf data/osm/bengaluru.osm.pbf` and
-   `python backend/scripts/load_osm.py data/osm/bengaluru.osm.pbf` (add `--database-url <test url>` for the test database).
+4. OSM data. Haven covers the areas in `config/map_settings.json` → `areas` (now Bengaluru and Haryana,
+   centred on Gurugram). For each, download its state extract from download.openstreetmap.fr, clip it, merge
+   the clips into one file, and load that:
+   ```
+   python backend/scripts/clip_city.py karnataka-latest.osm.pbf data/osm/bengaluru.osm.pbf bengaluru
+   python backend/scripts/clip_city.py haryana-latest.osm.pbf data/osm/haryana.osm.pbf haryana
+   python backend/scripts/merge_osm.py data/osm/haven_areas.osm.pbf data/osm/bengaluru.osm.pbf data/osm/haryana.osm.pbf
+   python backend/scripts/load_osm.py data/osm/haven_areas.osm.pbf      # add --database-url <test url> for tests
+   ```
+   GraphHopper reads `data/osm/haven_areas.osm.pbf` (heap 1.5 GB by default for both areas). To add an area,
+   add it to `areas` (bbox, centre, extract URL, and a `detail_bbox` city whose tiles are cached in full).
+   Map tiles: `cache_tiles.py` caches every area at zoom 0–12 and each `detail_bbox` at 13–14.
 5. GraphHopper 11.1 jar from GitHub releases; Java 17+.
 6. As superuser, `CREATE EXTENSION pg_trgm` in both databases (fast name search); `schema.sql` does this too.
 

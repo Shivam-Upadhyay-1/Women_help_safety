@@ -2,7 +2,7 @@
 import time
 
 from ..features import crowd_levels, ratings_for
-from ..geo import crowd_cell, is_night, now_local, rating_cell
+from ..geo import haversine, crowd_cell, is_night, now_local, rating_cell
 from ..opening_hours import is_open, open_by_default
 from ..scoring.places import PlaceInputs, is_shop_like, order_places, score_place
 from ..settings import SETTINGS
@@ -23,6 +23,21 @@ def staffed_state(kind: str, is_24h: bool, opening_hours: str | None, when, s: d
     if is_shop_like(kind) or kind in ("bus_station",):
         return "unknown" if open_by_default(when, s["shops"]["default_open_hour"], s["shops"]["default_close_hour"]) else "closed"
     return "unknown"
+
+
+SAME_PLACE_M = 150
+
+
+def _one_per_place(items: list[dict]) -> list[dict]:
+    """Map data often has one place twice (a point and a building outline): same name and kind within
+    150 m count once, keeping the better-scored, then nearer, entry."""
+    best: dict[tuple, list[dict]] = {}
+    for it in sorted(items, key=lambda x: (-x["score"], x["distance_m"])):
+        key = (" ".join(it["name"].lower().split()), it["kind"])
+        kept = best.setdefault(key, [])
+        if not any(haversine((it["lon"], it["lat"]), (k["lon"], k["lat"])) < SAME_PLACE_M for k in kept):
+            kept.append(it)
+    return [it for group in best.values() for it in group]
 
 
 def safe_places(conn, p: tuple[float, float], s: dict = SETTINGS) -> dict:
@@ -86,6 +101,6 @@ def safe_places(conn, p: tuple[float, float], s: dict = SETTINGS) -> dict:
                       "lon": r["lon"], "lat": r["lat"], "distance_m": round(r["distance_m"]),
                       "score": sc.score, "label": sc.label, "reasons": reasons,
                       "crowd": lv or "unknown", "hours": r["opening_hours"]})
-    ordered = order_places(items, s)[: sp["max_results"]]
+    ordered = order_places(_one_per_place(items), s)[: sp["max_results"]]
     return {"night": night, "places": ordered, "elapsed_ms": round((time.perf_counter() - t0) * 1000),
             "note": "Open status is from listed or usual hours, not checked live."}
